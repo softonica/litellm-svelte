@@ -183,27 +183,27 @@
         <button class="btn btn-primary h-8 text-px10" onclick={() => (createOpen = true)}><Plus size={12} />Add model</button>
       </div>
     </div>
-    <FilterPanel activeCount={activeModelFilters} onReset={clearModelFilters}>
-      <div>
+    <FilterPanel activeCount={activeModelFilters} onReset={clearModelFilters} context="models">
+      <label class="block">
         <span class="filter-label">Provider</span>
         <select class="select h-8 text-px10" bind:value={provider}>
           <option value="all">All providers</option>
           {#each providers as item (item)}<option value={item}>{item}</option>{/each}
         </select>
-      </div>
-      <div>
+      </label>
+      <label class="block">
         <span class="filter-label">Mode</span>
         <select class="select h-8 text-px10" bind:value={mode}>
           <option value="all">All modes</option>
           {#each modes as item (item)}<option value={item}>{item}</option>{/each}
         </select>
-      </div>
-      <div>
+      </label>
+      <label class="block">
         <span class="filter-label">Health</span>
         <select class="select h-8 text-px10" bind:value={health}>
           <option value="all">All health</option><option value="healthy">Healthy</option><option value="degraded">Degraded</option><option value="unhealthy">Unhealthy</option><option value="unknown">Not checked</option>
         </select>
-      </div>
+      </label>
     </FilterPanel>
     <div class="flex items-center justify-between border-b divider px-4 py-2 text-px9 text-zinc-500">
       <span>{filtered.length} model groups</span>
@@ -271,13 +271,13 @@
       <SearchField bind:value={depSearch} placeholder="Search deployment, upstream, credential…" class="flex-1 sm:max-w-sm" />
       <span class="text-px9 text-zinc-500 sm:ml-auto">{filteredDeployments.length} of {deployedDeployments.length} deployments</span>
     </div>
-    <FilterPanel activeCount={activeDeploymentFilters} onReset={clearDeploymentFilters}>
-      <div class="sm:max-w-[200px]">
+    <FilterPanel activeCount={activeDeploymentFilters} onReset={clearDeploymentFilters} context="deployments">
+      <label class="block sm:max-w-[200px]">
         <span class="filter-label">Status</span>
         <select class="select h-8 text-px10" bind:value={depStatus}>
           <option value="all">All statuses</option><option value="active">Active only</option><option value="blocked">Blocked only</option>
         </select>
-      </div>
+      </label>
     </FilterPanel>
     {#if filteredDeployments.length}
       <div class="table-wrap">

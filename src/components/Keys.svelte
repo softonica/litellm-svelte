@@ -170,18 +170,18 @@
       </div>
     </div>
     <FilterPanel activeCount={activeKeyFilters} onReset={clearKeyFilters}>
-      <div>
+      <label class="block">
         <span class="filter-label">Status</span>
         <select class="select h-8 text-px10" bind:value={status}>
           <option value="all">All statuses</option><option value="active">Active</option><option value="blocked">Blocked</option><option value="revoked">Revoked</option>
         </select>
-      </div>
-      <div>
+      </label>
+      <label class="block">
         <span class="filter-label">Environment</span>
         <select class="select h-8 text-px10" bind:value={environment}>
           <option value="all">All environments</option><option>Production</option><option>Staging</option>
         </select>
-      </div>
+      </label>
     </FilterPanel>
     {#if filtered.length}
       <div class="table-wrap">

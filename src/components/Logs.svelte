@@ -151,32 +151,32 @@
       </div>
     </div>
     <FilterPanel activeCount={activeFilters} onReset={clearPanelFilters}>
-      <div>
+      <label class="block">
         <span class="filter-label">Status</span>
         <select class="select h-8 text-px10" bind:value={status} aria-label="Status filter">
           <option value="all">All statuses</option><option value="success">Success</option><option value="error">Failed</option>
         </select>
-      </div>
-      <div>
+      </label>
+      <label class="block">
         <span class="filter-label">Model</span>
         <select class="select h-8 text-px10" bind:value={model} aria-label="Model filter">
           <option value="all">All models</option>
           {#each data.models as item (item.id)}<option value={item.name}>{item.name}</option>{/each}
         </select>
-      </div>
-      <div>
+      </label>
+      <label class="block">
         <span class="filter-label">Project</span>
         <select class="select h-8 text-px10" bind:value={project} aria-label="Project filter">
           <option value="all">All projects</option>
           {#each projects as item (item)}<option value={item}>{item}</option>{/each}
         </select>
-      </div>
-      <div>
+      </label>
+      <label class="block">
         <span class="filter-label">Cache</span>
         <select class="select h-8 text-px10" bind:value={cache} aria-label="Cache filter">
           <option value="all">Cache: all</option><option value="hit">Cache hit</option><option value="miss">Cache miss</option>
         </select>
-      </div>
+      </label>
     </FilterPanel>
     <div class="flex items-center justify-between border-b divider px-3 py-2 text-px9 text-zinc-500">
       <span class="flex items-center gap-1.5"><Filter size={10} />{range} window · {filtered.length.toLocaleString()} rows</span>

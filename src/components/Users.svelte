@@ -105,13 +105,13 @@
       </div>
     </div>
     <FilterPanel activeCount={activeUserFilters} onReset={clearUserFilters}>
-      <div class="sm:max-w-[220px]">
+      <label class="block sm:max-w-[220px]">
         <span class="filter-label">Role</span>
         <select class="select h-8 text-px10" bind:value={role}>
           <option value="all">All roles</option>
           {#each roles as item (item)}<option value={item}>{item}</option>{/each}
         </select>
-      </div>
+      </label>
     </FilterPanel>
 
     {#if filtered.length}
