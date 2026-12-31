@@ -372,6 +372,7 @@ function pointFromMetrics(date: string, metrics: JsonRecord, p50 = 0, p99 = 0): 
     requests,
     successful: metrics.successful_requests === undefined ? Math.max(0, requests - failed) : asNumber(metrics.successful_requests),
     failed,
+    cached: 0,
     spend: asNumber(metrics.spend),
     promptTokens: asNumber(metrics.prompt_tokens),
     completionTokens: asNumber(metrics.completion_tokens),
@@ -382,7 +383,7 @@ function pointFromMetrics(date: string, metrics: JsonRecord, p50 = 0, p99 = 0): 
 }
 
 function emptyPoint(date: string): DailyPoint {
-  return { date, requests: 0, successful: 0, failed: 0, spend: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, p50: 0, p99: 0 };
+  return { date, requests: 0, successful: 0, failed: 0, cached: 0, spend: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, p50: 0, p99: 0 };
 }
 
 function normalizeDaily(payload: unknown, logs: RequestLog[]): { daily: DailyPoint[]; dailyByModel: Record<string, DailyPoint[]> } {
@@ -408,7 +409,7 @@ function normalizeDaily(payload: unknown, logs: RequestLog[]): { daily: DailyPoi
 
   const daily = logPoints.map((point) => {
     const aggregate = byDate.get(point.date);
-    return aggregate ? { ...aggregate, p50: point.p50, p99: point.p99 } : point;
+    return aggregate ? { ...aggregate, p50: point.p50, p99: point.p99, cached: point.cached } : point;
   });
 
   const dailyByModel: Record<string, DailyPoint[]> = {};
@@ -419,7 +420,7 @@ function normalizeDaily(payload: unknown, logs: RequestLog[]): { daily: DailyPoi
       const aggregate = dateMap.get(base.date);
       if (!aggregate) return emptyPoint(base.date);
       const latency = latencyByDate.get(base.date);
-      return { ...aggregate, p50: latency?.p50 ?? 0, p99: latency?.p99 ?? 0 };
+      return { ...aggregate, p50: latency?.p50 ?? 0, p99: latency?.p99 ?? 0, cached: latency?.cached ?? 0 };
     });
   }
 

@@ -193,6 +193,11 @@
   --chart-volume-low: #2f7f7c;
   --chart-volume-high: #66fcf1;
   --chart-volume-prev: #45a29e;
+  --chart-hit-low: #2f7f7c;
+  --chart-hit-high: #66fcf1;
+  --chart-miss-low: #9a3412;
+  --chart-miss-high: #fb923c;
+  --chart-success-rate: #66fcf1;
   --chart-latency-low: #66fcf1;
   --chart-latency-mid: #fbbf24;
   --chart-latency-high: #f87171;

@@ -11,6 +11,7 @@
   import { compactNumber, downloadFile, duration, money, percentChange, relativeTime, timeLabel } from "../lib/format";
   import RangeSelect from "./RangeSelect.svelte";
   import LatencyChart from "./LatencyChart.svelte";
+  import SuccessRateChart from "./SuccessRateChart.svelte";
   import MiniBars from "./MiniBars.svelte";
   import Sparkline from "./Sparkline.svelte";
   import TrafficChart from "./TrafficChart.svelte";
@@ -193,19 +194,32 @@
     <div>{@render kpiCard(3, "Tokens", compactNumber(current.tokens), percentChange(current.tokens, previous.tokens), series.map((point) => point.totalTokens), "var(--chart-muted)", false)}</div>
   </section>
 
-  <section class="mb-2.5 grid gap-2.5 sm:mb-3 sm:gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(290px,.9fr)]">
-    <div class="stagger-in panel min-w-0 overflow-hidden" style="--stagger:2">
+  <section class="mb-2.5 grid gap-2.5 sm:mb-3 sm:gap-3 lg:grid-cols-2 xl:grid-cols-[minmax(0,1.9fr)_minmax(250px,.85fr)_minmax(250px,.85fr)]">
+    <div class="stagger-in panel min-w-0 overflow-hidden lg:col-span-2 xl:col-span-1" style="--stagger:2">
       <div class="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 sm:px-4">
         <h3 class="text-px10 font-medium text-zinc-300">Request volume</h3>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-primary)"></span>This period</span>
-          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-muted)"></span>Period before</span>
-          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-failed)"></span>Failed</span>
+          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:linear-gradient(to top, var(--chart-hit-low), var(--chart-hit-high))"></span>Cache hit</span>
+          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:linear-gradient(to top, var(--chart-miss-low), var(--chart-miss-high))"></span>Cache miss</span>
+          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-volume-prev)"></span>Period before</span>
         </div>
       </div>
       <div class="px-1 pb-1"><TrafficChart data={series} previous={previousSeries} /></div>
     </div>
     <div class="stagger-in panel min-w-0 overflow-hidden" style="--stagger:3">
+      <div class="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 sm:px-4">
+        <div class="flex items-center gap-1.5">
+          <h3 class="text-px10 font-medium text-zinc-300">Success rate</h3>
+          <InfoTooltip text="Share of requests that completed successfully in each period." />
+        </div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-success-rate)"></span>Success rate</span>
+          <span class="tabular text-px10 text-zinc-300">{(100 - current.errorRate).toFixed(2)}%</span>
+        </div>
+      </div>
+      <div class="px-1 pb-1"><SuccessRateChart data={series} /></div>
+    </div>
+    <div class="stagger-in panel min-w-0 overflow-hidden" style="--stagger:4">
       <div class="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 sm:px-4">
         <h3 class="text-px10 font-medium text-zinc-300">Latency</h3>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -217,7 +231,7 @@
     </div>
   </section>
 
-  <section class="stagger-in panel mb-2.5 overflow-hidden sm:mb-3" style="--stagger:4">
+  <section class="stagger-in panel mb-2.5 overflow-hidden sm:mb-3" style="--stagger:5">
     <div class="flex min-w-0 items-center justify-between gap-2 border-b divider px-2.5 py-2 sm:px-3">
       <div class="segmented min-w-0 flex-1">
         {#each tableTabs as [id, label] (id)}
@@ -293,7 +307,7 @@
   </section>
 
   <section class="grid gap-2.5 sm:gap-3 lg:grid-cols-[1.2fr_1fr]">
-    <div class="stagger-in panel p-3 sm:p-4" style="--stagger:5">
+    <div class="stagger-in panel p-3 sm:p-4" style="--stagger:6">
       <div class="mb-3 flex items-center justify-between sm:mb-4">
         <div class="flex items-center gap-1.5"><h3 class="text-px11 font-medium">Spend by provider</h3><InfoTooltip text="Calculated from request-level spend." /></div>
         <span class="text-px10 text-zinc-400">{money(current.spend, true)}</span>
@@ -308,7 +322,7 @@
         {/each}
       </div>
     </div>
-    <div class="stagger-in panel grid grid-cols-3 p-3 sm:p-4" style="--stagger:6">
+    <div class="stagger-in panel grid grid-cols-3 p-3 sm:p-4" style="--stagger:7">
       {#each [["P50 latency", duration(logStats.p50), "Median loaded request"], ["P99 latency", duration(logStats.p99), "Tail loaded request"], ["Cache hit rate", `${logStats.cacheRate.toFixed(1)}%`, "Of loaded requests"]] as [label, value, hint], index (label)}
         <div class={`min-w-0 px-2 sm:px-3 ${index ? "border-l divider" : ""}`}>
           <p class="flex min-w-0 items-center gap-1.5 text-px9 text-zinc-500">

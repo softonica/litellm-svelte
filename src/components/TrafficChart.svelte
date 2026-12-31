@@ -15,7 +15,8 @@
   const MAX_ROWS = 16;
   const uid = Math.random().toString(36).slice(2);
   const gridId = `vol-grid-${uid}`;
-  const gradientId = `vol-grad-${uid}`;
+  const hitGradientId = `vol-hit-${uid}`;
+  const missGradientId = `vol-miss-${uid}`;
 
   // Measure the real container width so the chart fills its card on every
   // breakpoint instead of letterboxing a fixed-width viewBox.
@@ -62,8 +63,8 @@
       const previousPoint = prev[index];
       const prevRows = previousPoint ? rowsFor(previousPoint.requests, yMax) : 0;
       const totalRows = rowsFor(point.requests, yMax);
-      const failedRows = Math.min(totalRows, rowsFor(point.failed, yMax));
-      return { point, index, x, prevRows, totalRows, failedRows, successRows: totalRows - failedRows };
+      const hitRows = Math.min(totalRows, rowsFor(point.cached ?? 0, yMax));
+      return { point, index, x, prevRows, totalRows, hitRows };
     });
     const labels = [0, 1, 2, 3, 4].map((step) => Math.round(yMax * (1 - step / 4)));
     const tickIndexes = [...new Set([0, Math.floor((current.length - 1) / 2), current.length - 1])];
@@ -75,14 +76,18 @@
 </script>
 
 <div bind:this={wrapper} class="relative w-full" onmouseleave={() => (hover = null)} role="presentation">
-  <svg viewBox={`0 0 ${width} ${height}`} style={`height:${height}px`} class="block w-full" role="img" aria-label="Request volume by period">
+  <svg viewBox={`0 0 ${width} ${height}`} style={`height:${height}px`} class="block w-full" role="img" aria-label="Request volume by period split by cache hit and miss">
     <defs>
       <pattern id={gridId} width="12" height="12" patternUnits="userSpaceOnUse">
         <path d="M 12 0 L 0 0 0 12" fill="none" stroke="var(--chart-grid)" stroke-width="1" />
       </pattern>
-      <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1="0" y1={top + chartHeight} x2="0" y2={top}>
-        <stop offset="0" stop-color="var(--chart-volume-low)" />
-        <stop offset="1" stop-color="var(--chart-volume-high)" />
+      <linearGradient id={hitGradientId} gradientUnits="userSpaceOnUse" x1="0" y1={top + chartHeight} x2="0" y2={top}>
+        <stop offset="0" stop-color="var(--chart-hit-low)" />
+        <stop offset="1" stop-color="var(--chart-hit-high)" />
+      </linearGradient>
+      <linearGradient id={missGradientId} gradientUnits="userSpaceOnUse" x1="0" y1={top + chartHeight} x2="0" y2={top}>
+        <stop offset="0" stop-color="var(--chart-miss-low)" />
+        <stop offset="1" stop-color="var(--chart-miss-high)" />
       </linearGradient>
     </defs>
 
@@ -124,8 +129,8 @@
           width={model.cellW}
           height={model.cellH - model.gap}
           rx={model.cellR}
-          fill={row >= bar.successRows ? "var(--chart-failed)" : `url(#${gradientId})`}
-          opacity={row >= bar.successRows ? 0.9 : hover === bar.index ? 1 : 0.92}
+          fill={row < bar.hitRows ? `url(#${hitGradientId})` : `url(#${missGradientId})`}
+          opacity={hover === bar.index ? 1 : 0.92}
           pointer-events="none"
         />
       {/each}
@@ -148,6 +153,8 @@
     <div class="pointer-events-none absolute top-2 z-10 min-w-36 rounded-md border border-white/10 bg-tooltip/95 p-2.5 text-px10 shadow-xl backdrop-blur" style={`left:${tooltipLeft}`}>
       <p class="mb-1.5 font-medium text-zinc-200">{formatDate(active.date)}</p>
       <div class="muted flex justify-between gap-5"><span>Requests</span><span class="tabular text-zinc-200">{active.requests.toLocaleString()}</span></div>
+      <div class="muted mt-1 flex justify-between gap-5"><span>Cache hit</span><span class="tabular" style="color:var(--chart-hit-high)">{(active.cached ?? 0).toLocaleString()}</span></div>
+      <div class="muted mt-1 flex justify-between gap-5"><span>Cache miss</span><span class="tabular" style="color:var(--chart-miss-high)">{Math.max(0, active.requests - (active.cached ?? 0)).toLocaleString()}</span></div>
       <div class="muted mt-1 flex justify-between gap-5"><span>Failed</span><span class="tabular text-red-300">{active.failed.toLocaleString()}</span></div>
       <div class="muted mt-1 flex justify-between gap-5"><span>Spend</span><span class="tabular text-zinc-200">{money(active.spend, true)}</span></div>
     </div>

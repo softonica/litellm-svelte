@@ -208,6 +208,7 @@ export interface DailyPoint {
   requests: number;
   successful: number;
   failed: number;
+  cached: number;
   spend: number;
   promptTokens: number;
   completionTokens: number;

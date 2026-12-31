@@ -43,6 +43,7 @@ export function summarize(logs: RequestLog[]) {
     requests,
     failed,
     successful: requests - failed,
+    cached,
     errorRate: requests ? (failed / requests) * 100 : 0,
     spend,
     tokens,
@@ -68,6 +69,7 @@ export function dailyFromLogs(logs: RequestLog[], days: number, endTime = Date.n
       requests: stats.requests,
       successful: stats.successful,
       failed: stats.failed,
+      cached: stats.cached,
       spend: stats.spend,
       promptTokens: stats.promptTokens,
       completionTokens: stats.completionTokens,
@@ -91,7 +93,7 @@ export function hourlyFromLogs(logs: RequestLog[], endTime = Date.now()): DailyP
       return time >= bucket.getTime() && time < next;
     });
     const stats = summarize(rows);
-    points.push({ date: bucket.toISOString(), requests: stats.requests, successful: stats.successful, failed: stats.failed, spend: stats.spend, promptTokens: stats.promptTokens, completionTokens: stats.completionTokens, totalTokens: stats.tokens, p50: stats.p50, p99: stats.p99 });
+    points.push({ date: bucket.toISOString(), requests: stats.requests, successful: stats.successful, failed: stats.failed, cached: stats.cached, spend: stats.spend, promptTokens: stats.promptTokens, completionTokens: stats.completionTokens, totalTokens: stats.tokens, p50: stats.p50, p99: stats.p99 });
   }
   return points;
 }
@@ -106,6 +108,7 @@ export function summarizePoints(points: DailyPoint[]) {
   const requests = points.reduce((sum, point) => sum + point.requests, 0);
   const failed = points.reduce((sum, point) => sum + point.failed, 0);
   const successful = points.reduce((sum, point) => sum + point.successful, 0);
+  const cached = points.reduce((sum, point) => sum + (point.cached || 0), 0);
   const spend = points.reduce((sum, point) => sum + point.spend, 0);
   const tokens = points.reduce((sum, point) => sum + point.totalTokens, 0);
   const promptTokens = points.reduce((sum, point) => sum + point.promptTokens, 0);
@@ -114,7 +117,7 @@ export function summarizePoints(points: DailyPoint[]) {
     const weight = points.reduce((sum, point) => sum + point.requests, 0);
     return weight ? points.reduce((sum, point) => sum + point[key] * point.requests, 0) / weight : 0;
   };
-  return { requests, failed, successful, errorRate: requests ? failed / requests * 100 : 0, spend, tokens, promptTokens, completionTokens, p50: weighted('p50'), p99: weighted('p99'), cacheRate: 0 };
+  return { requests, failed, successful, cached, errorRate: requests ? failed / requests * 100 : 0, spend, tokens, promptTokens, completionTokens, p50: weighted('p50'), p99: weighted('p99'), cacheRate: requests ? cached / requests * 100 : 0 };
 }
 
 export interface ModelStats extends ModelInfo {
