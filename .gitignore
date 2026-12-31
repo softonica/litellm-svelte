@@ -26,3 +26,7 @@ yarn-error.log*
 .vscode/
 .idea/
 *.swp
+
+# Local agent instructions (keep out of the frontend repo)
+agent.md
+AGENTS.md
