@@ -51,16 +51,16 @@
 </script>
 
 {#snippet content()}
-  <div class="flex h-full flex-col bg-sidebar">
+  <div class="flex h-full min-h-0 flex-col overflow-hidden bg-sidebar">
     <div class="flex h-[52px] flex-none items-center gap-2 border-b divider px-4 sm:h-[58px]">
-      <div class="logo-mark"><Boxes size={15} strokeWidth={2.2} /></div>
+      <div class="logo-mark" aria-hidden="true"></div>
       <button class="flex min-w-0 flex-1 items-center gap-1.5 text-left" onclick={() => onNavigate("overview")}>
         <span class="truncate text-px12 font-semibold tracking-tight">LiteLLM</span><ChevronDown size={11} class="subtle" />
       </button>
       <span class="rounded border border-emerald-400/20 bg-emerald-400/[.06] px-1.5 py-0.5 text-px8 font-medium uppercase tracking-wider text-emerald-300">live</span>
       <button class="subtle ml-1 md:hidden" onclick={onClose} aria-label="Close navigation"><X size={16} /></button>
     </div>
-    <div class="flex-1 overflow-y-auto px-3 py-4">
+    <div class="min-h-0 flex-1 overflow-y-auto px-3 py-4">
       <button
         onclick={() => document.dispatchEvent(new CustomEvent("open-command"))}
         class="mb-4 flex h-8 w-full items-center gap-2 rounded-md border divider bg-white/[.02] px-2.5 text-zinc-500 transition-colors hover:border-white/10 hover:text-zinc-300"
@@ -96,7 +96,7 @@
         </div>
       {/if}
     </div>
-    <div class="flex-none p-3">
+    <div class="mt-auto flex-none p-3">
       <button onclick={onOpenSettings} class="panel-hover mb-3 block w-full rounded-lg border divider bg-card p-3 text-left">
         <div class="mb-2 flex items-center justify-between">
           <span class="flex items-center gap-2 text-px10 font-medium text-zinc-300"><Activity size={12} class="text-violet-300" />Proxy connection</span>

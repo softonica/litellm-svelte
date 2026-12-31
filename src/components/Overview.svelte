@@ -16,7 +16,7 @@
   import TrafficChart from "./TrafficChart.svelte";
   import EmptyState from "./EmptyState.svelte";
   import InfoTooltip from "./InfoTooltip.svelte";
-  import HealthDot from "./HealthDot.svelte";
+  import LogStatusBadge from "./LogStatusBadge.svelte";
   import ProviderMark from "./ProviderMark.svelte";
 
   let {
@@ -141,9 +141,7 @@
               <td class="text-px10 text-zinc-300">{log.model}</td>
               <td class="text-px10 text-zinc-400">{log.project}</td>
               <td>
-                <span class={`badge ${log.status === "error" ? "text-red-300" : "text-emerald-300"}`}>
-                  <HealthDot status={log.status === "error" ? "unhealthy" : "healthy"} />{log.httpStatus}
-                </span>
+                <LogStatusBadge {log} />
               </td>
               <td class="text-px10 text-zinc-400">{compactNumber(log.totalTokens, 1)}</td>
               <td class="text-px10 text-zinc-400">{duration(log.latencyMs)}</td>

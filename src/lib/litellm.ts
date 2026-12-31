@@ -56,7 +56,11 @@ export async function apiRequest<T = unknown>(config: ConnectionConfig, path: st
       const nested = asRecord(body.error);
       const detail = asRecord(body.detail);
       const detailError = asRecord(detail.error);
-      const message = asString(nested.message || body.message || body.detail || detail.error || detailError.message, `${response.status} ${response.statusText}`);
+      const detailMessage = typeof body.detail === 'string' ? body.detail : '';
+      const message = asString(
+        nested.message || detailError.message || detail.error || detail.message || body.message || detailMessage,
+        `${response.status} ${response.statusText}`,
+      );
       throw new LiteLLMError(message, response.status);
     }
     return payload as T;
@@ -1159,4 +1163,40 @@ export async function updatePassThrough(config: ConnectionConfig, input: PassThr
 
 export async function deletePassThrough(config: ConnectionConfig, endpointId: string): Promise<unknown> {
   return apiRequest(config, `/config/pass_through_endpoint?endpoint_id=${encodeURIComponent(endpointId)}`, { method: 'DELETE' });
+}
+
+export async function getRouterSettings(config: ConnectionConfig): Promise<RouterField[]> {
+  const payload = await apiRequest<unknown>(config, '/router/settings');
+  const body = asRecord(payload);
+  const rows = Array.isArray(payload) ? payload : Array.isArray(body.fields) ? body.fields : [];
+  return rows.filter((item) => item && typeof item === 'object').map((item, index) => normalizeRouterField(item, index));
+}
+
+export async function updateRouterSettings(config: ConnectionConfig, settings: Record<string, unknown>): Promise<unknown> {
+  return apiRequest(config, '/config/update', { method: 'POST', body: JSON.stringify({ router_settings: settings }) });
+}
+
+export async function testCacheConnection(config: ConnectionConfig, settings: Record<string, unknown>): Promise<{ status: string; message?: string; error?: string | null }> {
+  const payload = await apiRequest<unknown>(config, '/cache/settings/test', { method: 'POST', body: JSON.stringify({ cache_settings: settings }) });
+  const body = asRecord(payload);
+  return {
+    status: asString(body.status, 'failed'),
+    message: asString(body.message) || undefined,
+    error: asString(body.error) || undefined,
+  };
+}
+
+export async function saveCacheSettings(config: ConnectionConfig, settings: Record<string, unknown>): Promise<unknown> {
+  return apiRequest(config, '/cache/settings', { method: 'POST', body: JSON.stringify({ cache_settings: settings }) });
+}
+
+export async function updateDeploymentWarning(
+  config: ConnectionConfig,
+  warningId: string,
+  update: { ignored: boolean; snooze_seconds?: number },
+): Promise<unknown> {
+  return apiRequest(config, `/health/deployment_warnings/${encodeURIComponent(warningId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(update),
+  });
 }

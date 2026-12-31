@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Boxes, Eye, EyeOff, Link2, Loader2, LockKeyhole, Server, Zap } from "@lucide/svelte";
+  import { Eye, EyeOff, Link2, Loader2, LockKeyhole, Server, Zap } from "@lucide/svelte";
   import { untrack } from "svelte";
   import type { ConnectionConfig } from "../types";
   import type { ConnectionDiagnostics } from "../lib/litellm";
@@ -65,7 +65,7 @@
 <div class="app-bg grid min-h-screen place-items-center p-3 sm:p-5">
   <div class="w-full max-w-lg">
     <div class="mb-4 flex items-center gap-2.5">
-      <div class="logo-mark"><Boxes size={15} strokeWidth={2.2} /></div>
+      <div class="logo-mark" aria-hidden="true"></div>
       <div>
         <p class="flex items-center gap-1.5 text-px13 font-semibold tracking-tight">LiteLLM Gateway Console<InfoTooltip text="Live management dashboard — no dummy data." label="About this dashboard" /></p>
       </div>

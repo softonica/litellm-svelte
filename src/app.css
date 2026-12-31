@@ -68,6 +68,10 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   .input:focus, .select:focus, .textarea:focus { outline: none; border-color: rgba(102,252,241,.65); box-shadow: 0 0 0 3px rgba(102,252,241,.08); }
   .select { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--neutral-400) 50%), linear-gradient(135deg, var(--neutral-400) 50%, transparent 50%); background-position: calc(100% - 14px) center, calc(100% - 10px) center; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat; }
   .field-label { display: block; color: var(--muted); font-size: var(--fs-11); margin-bottom: 6px; }
+  .filter-label { display: block; margin-bottom: 6px; color: var(--neutral-500); font-size: var(--fs-9); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .filter-panel summary { list-style: none; }
+  .filter-panel summary::-webkit-details-marker { display: none; }
 
   .nav-item {
     position: relative; display: flex; align-items: center; gap: 9px; width: 100%; height: 31px;
@@ -139,7 +143,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   .toast-enter { animation: toast-in .28s cubic-bezier(.2,.8,.2,1) both; }
   .stagger-in { animation: rise-in .45s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--stagger, 0) * 45ms); }
 
-  .logo-mark { position: relative; display: grid; place-items: center; width: 25px; height: 25px; border-radius: 6px; color: white; background: linear-gradient(145deg, var(--purple), var(--amber)); box-shadow: inset 0 1px rgba(255,255,255,.25), 0 4px 16px rgba(102,252,241,.16); }
+  .logo-mark { position: relative; display: grid; place-items: center; width: 25px; height: 25px; border-radius: 6px; background: url("/favicon.svg") center / contain no-repeat; box-shadow: 0 4px 16px rgba(38,129,255,.18); }
   .avatar { display: grid; place-items: center; border-radius: 999px; color: var(--purple-light); background: linear-gradient(145deg, #2a3745, #1f2833); border: 1px solid rgba(255,255,255,.12); font-weight: 600; }
 
 }

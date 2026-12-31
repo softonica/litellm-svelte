@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     AlertTriangle, ArrowRight, Clipboard, Copy, Gauge, KeyRound, Lock, Pencil, Plus,
-    RefreshCw, Search, ShieldCheck, Trash2, Unlock, X,
+    RefreshCw, ShieldCheck, Trash2, Unlock,
   } from "@lucide/svelte";
   import type { ApiKey, ConnectionConfig, DashboardData, RequestLog } from "../types";
   import type { KeyLimitsInput, NewKeyInput } from "../lib/litellm";
@@ -11,10 +11,12 @@
   import CreateKeyModal from "./CreateKeyModal.svelte";
   import EditLimitsModal from "./EditLimitsModal.svelte";
   import EmptyState from "./EmptyState.svelte";
+  import FilterPanel from "./FilterPanel.svelte";
   import InfoTooltip from "./InfoTooltip.svelte";
   import HealthDot from "./HealthDot.svelte";
   import Modal from "./Modal.svelte";
   import RangeSelect from "./RangeSelect.svelte";
+  import SearchField from "./SearchField.svelte";
   import type { RangeKey } from "../types";
 
   let {
@@ -64,6 +66,8 @@
       return !query || `${key.alias} ${key.team} ${key.project} ${key.userId} ${key.id}`.toLowerCase().includes(query);
     }),
   );
+  const activeKeyFilters = $derived([status !== "all", environment !== "all"].filter(Boolean).length);
+  const clearKeyFilters = () => { status = "all"; environment = "all"; };
   const active = $derived(keys.filter((key) => key.status === "active").length);
   const spend = $derived(keys.reduce((sum, key) => sum + key.spend, 0));
   const atRisk = $derived(keys.filter((key) => key.budget > 0 && key.spend / key.budget >= 0.8).length);
@@ -158,25 +162,27 @@
 
   <section class="stagger-in panel overflow-hidden" style="--stagger:1">
     <div class="flex flex-col gap-2 border-b divider p-2.5 sm:p-3 md:flex-row md:items-center">
-      <div class="relative flex-1 md:max-w-sm">
-        <Search size={12} class="absolute left-3 top-2.5 text-zinc-600" />
-        <input class="input h-8 pl-8 pr-8 text-px10" placeholder="Search alias, team, user or key ID…" bind:value={search} />
-        {#if search}<button class="absolute right-2.5 top-2.5 text-zinc-500" onclick={() => (search = "")} aria-label="Clear search"><X size={12} /></button>{/if}
-      </div>
-      <div class="grid grid-cols-2 gap-2 md:ml-auto md:flex">
-        <select class="select h-8 text-px10 md:w-[120px]" bind:value={status}>
-          <option value="all">All statuses</option><option value="active">Active</option><option value="blocked">Blocked</option><option value="revoked">Revoked</option>
-        </select>
-        <select class="select h-8 text-px10 md:w-[125px]" bind:value={environment}>
-          <option value="all">All environments</option><option>Production</option><option>Staging</option>
-        </select>
-      </div>
+      <SearchField bind:value={search} placeholder="Search alias, team, user or key ID…" class="flex-1 md:max-w-sm" />
       <div class="flex flex-wrap items-center gap-2 md:ml-auto">
         <InfoTooltip text="Management operations dikirim langsung ke LiteLLM (/key/*)." />
         <RangeSelect {range} {onRangeChange} widthClass="w-[140px]" />
         <button class="btn btn-primary h-8 text-px10" onclick={() => (createOpen = true)}><Plus size={12} />Create virtual key</button>
       </div>
     </div>
+    <FilterPanel activeCount={activeKeyFilters} onReset={clearKeyFilters}>
+      <label class="block">
+        <span class="filter-label">Status</span>
+        <select class="select h-8 text-px10" bind:value={status}>
+          <option value="all">All statuses</option><option value="active">Active</option><option value="blocked">Blocked</option><option value="revoked">Revoked</option>
+        </select>
+      </label>
+      <label class="block">
+        <span class="filter-label">Environment</span>
+        <select class="select h-8 text-px10" bind:value={environment}>
+          <option value="all">All environments</option><option>Production</option><option>Staging</option>
+        </select>
+      </label>
+    </FilterPanel>
     {#if filtered.length}
       <div class="table-wrap">
         <table class="data-table min-w-[1180px]">

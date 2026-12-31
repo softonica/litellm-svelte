@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    Activity, ArrowRight, Box, Brain, Check, ExternalLink, Layers3, Lock, Pencil, Plus, Search, Trash2, Unlock, X,
+    Activity, ArrowRight, Box, Brain, Check, ExternalLink, Layers3, Lock, Pencil, Plus, Trash2, Unlock,
   } from "@lucide/svelte";
   import type { ConnectionConfig, DashboardData, ModelDeployment, RequestLog } from "../types";
   import { modelStatistics, type ModelStats } from "../lib/analytics";
@@ -8,6 +8,7 @@
   import { blockModel, createModel, deleteModel, unblockModel, updateModel, type ModelInput } from "../lib/litellm";
   import { isAutoRouter } from "../lib/models";
   import EmptyState from "./EmptyState.svelte";
+  import FilterPanel from "./FilterPanel.svelte";
   import InfoTooltip from "./InfoTooltip.svelte";
   import HealthDot from "./HealthDot.svelte";
   import Modal from "./Modal.svelte";
@@ -15,6 +16,7 @@
   import ModelFormModal from "./ModelFormModal.svelte";
   import ProviderMark from "./ProviderMark.svelte";
   import RangeSelect from "./RangeSelect.svelte";
+  import SearchField from "./SearchField.svelte";
   import type { RangeKey } from "../types";
 
   let {
@@ -69,6 +71,10 @@
       return !query || `${model.name} ${model.upstream} ${model.provider}`.toLowerCase().includes(query);
     }),
   );
+  const activeModelFilters = $derived([provider !== "all", mode !== "all", health !== "all"].filter(Boolean).length);
+  const activeDeploymentFilters = $derived(depStatus !== "all" ? 1 : 0);
+  const clearModelFilters = () => { provider = "all"; mode = "all"; health = "all"; };
+  const clearDeploymentFilters = () => { depStatus = "all"; };
   const healthy = $derived(data.models.filter((model) => model.status === "healthy").length);
   const unknown = $derived(data.models.filter((model) => model.status === "unknown").length);
   const requests = $derived(stats.reduce((sum, model) => sum + model.requests, 0));
@@ -171,29 +177,34 @@
 
   <section class="stagger-in panel overflow-hidden" style="--stagger:2">
     <div class="flex flex-col gap-2 border-b divider p-2.5 sm:p-3 md:flex-row md:items-center">
-      <div class="relative flex-1 md:max-w-xs">
-        <Search size={12} class="absolute left-3 top-2.5 text-zinc-600" />
-        <input class="input h-8 pl-8 pr-8 text-px10" placeholder="Search models or upstream…" bind:value={search} />
-        {#if search}<button class="absolute right-2.5 top-2.5 text-zinc-500" onclick={() => (search = "")} aria-label="Clear search"><X size={12} /></button>{/if}
-      </div>
-      <div class="grid grid-cols-3 gap-2 md:ml-auto">
-        <select class="select h-8 text-px10 md:w-[125px]" bind:value={provider}>
-          <option value="all">All providers</option>
-          {#each providers as item (item)}<option value={item}>{item}</option>{/each}
-        </select>
-        <select class="select h-8 text-px10 md:w-[110px]" bind:value={mode}>
-          <option value="all">All modes</option>
-          {#each modes as item (item)}<option value={item}>{item}</option>{/each}
-        </select>
-        <select class="select h-8 text-px10 md:w-[115px]" bind:value={health}>
-          <option value="all">All health</option><option value="healthy">Healthy</option><option value="degraded">Degraded</option><option value="unhealthy">Unhealthy</option><option value="unknown">Not checked</option>
-        </select>
-      </div>
+      <SearchField bind:value={search} placeholder="Search models or upstream…" class="flex-1 md:max-w-xs" />
       <div class="flex flex-wrap items-center gap-2 md:ml-auto">
         <RangeSelect {range} {onRangeChange} widthClass="w-[140px]" />
         <button class="btn btn-primary h-8 text-px10" onclick={() => (createOpen = true)}><Plus size={12} />Add model</button>
       </div>
     </div>
+    <FilterPanel activeCount={activeModelFilters} onReset={clearModelFilters} context="models">
+      <label class="block">
+        <span class="filter-label">Provider</span>
+        <select class="select h-8 text-px10" bind:value={provider}>
+          <option value="all">All providers</option>
+          {#each providers as item (item)}<option value={item}>{item}</option>{/each}
+        </select>
+      </label>
+      <label class="block">
+        <span class="filter-label">Mode</span>
+        <select class="select h-8 text-px10" bind:value={mode}>
+          <option value="all">All modes</option>
+          {#each modes as item (item)}<option value={item}>{item}</option>{/each}
+        </select>
+      </label>
+      <label class="block">
+        <span class="filter-label">Health</span>
+        <select class="select h-8 text-px10" bind:value={health}>
+          <option value="all">All health</option><option value="healthy">Healthy</option><option value="degraded">Degraded</option><option value="unhealthy">Unhealthy</option><option value="unknown">Not checked</option>
+        </select>
+      </label>
+    </FilterPanel>
     <div class="flex items-center justify-between border-b divider px-4 py-2 text-px9 text-zinc-500">
       <span>{filtered.length} model groups</span>
       <InfoTooltip text="Prices shown per 1M tokens." label="Pricing information" />
@@ -257,16 +268,17 @@
       <button class="btn btn-sm" onclick={() => (createOpen = true)}><Plus size={11} />Add</button>
     </div>
     <div class="flex flex-col gap-2 border-b divider p-2.5 sm:flex-row sm:items-center sm:p-3">
-      <div class="relative flex-1 sm:max-w-sm">
-        <Search size={12} class="absolute left-3 top-2.5 text-zinc-600" />
-        <input class="input h-8 pl-8 pr-8 text-px10" placeholder="Search deployment, upstream, credential…" bind:value={depSearch} />
-        {#if depSearch}<button class="absolute right-2.5 top-2.5 text-zinc-500" onclick={() => (depSearch = "")} aria-label="Clear search"><X size={12} /></button>{/if}
-      </div>
-      <select class="select h-8 text-px10 sm:w-[140px]" bind:value={depStatus}>
-        <option value="all">All statuses</option><option value="active">Active only</option><option value="blocked">Blocked only</option>
-      </select>
+      <SearchField bind:value={depSearch} placeholder="Search deployment, upstream, credential…" class="flex-1 sm:max-w-sm" />
       <span class="text-px9 text-zinc-500 sm:ml-auto">{filteredDeployments.length} of {deployedDeployments.length} deployments</span>
     </div>
+    <FilterPanel activeCount={activeDeploymentFilters} onReset={clearDeploymentFilters} context="deployments">
+      <label class="block sm:max-w-[200px]">
+        <span class="filter-label">Status</span>
+        <select class="select h-8 text-px10" bind:value={depStatus}>
+          <option value="all">All statuses</option><option value="active">Active only</option><option value="blocked">Blocked only</option>
+        </select>
+      </label>
+    </FilterPanel>
     {#if filteredDeployments.length}
       <div class="table-wrap">
         <table class="data-table min-w-[1260px]">
