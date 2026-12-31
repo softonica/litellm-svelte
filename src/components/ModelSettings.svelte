@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ShieldCheck } from "@lucide/svelte";
   import type { ConnectionConfig, DashboardData } from "../types";
   import CacheSettingsPanel from "./CacheSettingsPanel.svelte";
   import DeploymentWarningsPanel from "./DeploymentWarningsPanel.svelte";
@@ -37,19 +38,27 @@
           <h3 class="text-px11 font-medium">Model deprecations</h3>
           <InfoTooltip text="Dari /model/deprecations?warn_within_days=30" />
         </div>
-        <div class="space-y-3 p-3 sm:p-4">
-          {#each [["Deprecated", deprecated], ["Imminent", imminent], ["Upcoming", upcoming]] as [label, items] (label)}
-            <div>
-              <p class="mb-1.5 text-px10 font-medium text-zinc-300">{label} <span class="text-zinc-600">({items.length})</span></p>
-              {#if items.length}
-                <pre class="max-h-40 overflow-auto rounded-lg border divider bg-app p-3 font-mono text-px9 leading-relaxed text-zinc-400">{JSON.stringify(items, null, 2)}</pre>
-              {:else}
-                <p class="text-px9 text-zinc-600">None</p>
-              {/if}
-            </div>
-          {/each}
-          {#if deprecations.checked_at}<p class="text-px8 text-zinc-600">Checked at {String(deprecations.checked_at)}</p>{/if}
-        </div>
+        {#if !deprecated.length && !imminent.length && !upcoming.length}
+          <div class="flex flex-wrap items-center gap-2 px-3 py-2.5 text-px10 text-zinc-500 sm:px-4">
+            <ShieldCheck size={12} class="flex-none text-emerald-300" />
+            <span>No model deprecations found.</span>
+            {#if deprecations.checked_at}<span class="ml-auto text-px8 text-zinc-600">Checked at {String(deprecations.checked_at)}</span>{/if}
+          </div>
+        {:else}
+          <div class="space-y-3 p-3 sm:p-4">
+            {#each [["Deprecated", deprecated], ["Imminent", imminent], ["Upcoming", upcoming]] as [label, items] (label)}
+              <div>
+                <p class="mb-1.5 text-px10 font-medium text-zinc-300">{label} <span class="text-zinc-600">({items.length})</span></p>
+                {#if items.length}
+                  <pre class="max-h-40 overflow-auto rounded-lg border divider bg-app p-3 font-mono text-px9 leading-relaxed text-zinc-400">{JSON.stringify(items, null, 2)}</pre>
+                {:else}
+                  <p class="text-px9 text-zinc-600">None</p>
+                {/if}
+              </div>
+            {/each}
+            {#if deprecations.checked_at}<p class="text-px8 text-zinc-600">Checked at {String(deprecations.checked_at)}</p>{/if}
+          </div>
+        {/if}
       </section>
 
       <CacheSettingsPanel {config} {modelNames} {onReload} {onNotify} />
