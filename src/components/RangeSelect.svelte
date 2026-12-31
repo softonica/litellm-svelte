@@ -1,0 +1,31 @@
+<script lang="ts">
+  import { CalendarDays } from "@lucide/svelte";
+  import type { RangeKey } from "../types";
+
+  let {
+    range,
+    onRangeChange,
+    label = "Date range",
+    widthClass = "w-[142px]",
+  }: {
+    range: RangeKey;
+    onRangeChange: (range: RangeKey) => void;
+    label?: string;
+    widthClass?: string;
+  } = $props();
+
+  const options: [RangeKey, string][] = [
+    ["24h", "Last 24 hours"],
+    ["7d", "Last 7 days"],
+    ["30d", "Last 30 days"],
+  ];
+
+  const handleChange = (event: Event) => onRangeChange((event.currentTarget as HTMLSelectElement).value as RangeKey);
+</script>
+
+<div class="relative">
+  <CalendarDays size={11} class="pointer-events-none absolute left-2.5 top-[9px] z-10 text-zinc-500" />
+  <select aria-label={label} class={`select h-[30px] ${widthClass} pl-7 text-px10`} value={range} onchange={handleChange}>
+    {#each options as [value, text] (value)}<option value={value}>{text}</option>{/each}
+  </select>
+</div>
