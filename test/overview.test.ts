@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { logsPanelState, maskKeyId, overviewUsageState } from "../src/lib/overview.ts";
+import { logsPanelState, logsQueryKey, maskKeyId, overviewUsageState } from "../src/lib/overview.ts";
 
 test("maskKeyId keeps short ids and masks long hashes", () => {
   assert.equal(maskKeyId("short-key"), "short-key");
@@ -21,4 +21,22 @@ test("logsPanelState hides unfiltered-empty logs and keeps filtered-empty recove
   assert.equal(logsPanelState({ loading: false, error: false, rowCount: 0, hasFilters: false }), "hidden");
   assert.equal(logsPanelState({ loading: false, error: false, rowCount: 0, hasFilters: true }), "empty-filtered");
   assert.equal(logsPanelState({ loading: false, error: false, rowCount: 3, hasFilters: false }), "table");
+});
+
+test("logsQueryKey changes when the logs range or query changes", () => {
+  const base = {
+    range: "24h",
+    page: 1,
+    pageSize: 25,
+    status: "all",
+    model: "all",
+    cache: "all",
+    search: "",
+    sortBy: "startTime",
+    sortOrder: "desc",
+  };
+  assert.notEqual(logsQueryKey({ ...base, range: "7d" }), logsQueryKey(base));
+  assert.notEqual(logsQueryKey({ ...base, page: 2 }), logsQueryKey(base));
+  assert.notEqual(logsQueryKey({ ...base, search: "error" }), logsQueryKey(base));
+  assert.equal(logsQueryKey({ ...base }), logsQueryKey({ ...base }));
 });

@@ -6,7 +6,7 @@
   import type { ConnectionConfig, DashboardData, RangeKey, RequestLog } from "../types";
   import { fetchLogsPage } from "../lib/litellm";
   import { compactNumber, downloadFile, duration, money, timeLabel } from "../lib/format";
-  import { logsPanelState, maskKeyId } from "../lib/overview";
+  import { logsPanelState, logsQueryKey, maskKeyId } from "../lib/overview";
   import EmptyState from "./EmptyState.svelte";
   import FilterPanel from "./FilterPanel.svelte";
   import LogStatusBadge from "./LogStatusBadge.svelte";
@@ -58,7 +58,28 @@
     totalTokens: "total_tokens",
   };
 
-  const filterSignature = $derived(`${range}|${pageSize}|${status}|${model}|${cache}|${search}|${sort}|${descending}`);
+  const queryKey = $derived(logsQueryKey({
+    range,
+    page,
+    pageSize,
+    status,
+    model,
+    cache,
+    search,
+    sortBy: sortField[sort],
+    sortOrder: descending ? "desc" : "asc",
+  }));
+  const filterSignature = $derived(logsQueryKey({
+    range,
+    page: 1,
+    pageSize,
+    status,
+    model,
+    cache,
+    search,
+    sortBy: sortField[sort],
+    sortOrder: descending ? "desc" : "asc",
+  }));
   let lastFilterSignature = "";
   $effect(() => {
     const signature = filterSignature;
@@ -68,7 +89,10 @@
   });
 
   $effect(() => {
+    queryKey;
     retryToken;
+    const queryRange = range;
+    const queryConfig = config;
     const queryPage = page;
     const query = {
       page: queryPage,
@@ -86,7 +110,7 @@
       if (cancelled || seq !== requestSeq) return;
       loading = true;
       error = "";
-      fetchLogsPage(config, range, query)
+      fetchLogsPage(queryConfig, queryRange, query)
         .then((result) => {
           if (seq !== requestSeq) return;
           rows = result.logs;
@@ -108,7 +132,7 @@
     };
   });
 
-  const hasFilters = $derived(Boolean(search || status !== "all" || model !== "all" || cache !== "all"));
+  const hasFilters = $derived(Boolean(search.trim() || status !== "all" || model !== "all" || cache !== "all"));
   const activeFilters = $derived([status !== "all", model !== "all", cache !== "all"].filter(Boolean).length);
   const panelState = $derived(logsPanelState({ loading, error: Boolean(error), rowCount: rows.length, hasFilters }));
 
@@ -117,6 +141,10 @@
     else { sort = key; descending = true; }
   };
   const clearFilters = () => { search = ""; status = "all"; model = "all"; cache = "all"; };
+  const keyLabel = (log: RequestLog) => {
+    const alias = log.keyAlias && log.keyAlias !== "unattributed" ? log.keyAlias : "";
+    return alias || (log.keyId ? maskKeyId(log.keyId) : "—");
+  };
 
   function csvCell(value: unknown): string {
     const raw = String(value ?? "");
@@ -149,7 +177,7 @@
       <div class="flex flex-wrap items-center gap-2 xl:ml-auto">
         <RangeSelect {range} {onRangeChange} widthClass="w-[140px]" />
         <button type="button" class="btn btn-sm" onclick={() => (retryToken += 1)}><RefreshCw size={11} />Refresh</button>
-        <button type="button" class="btn btn-sm" onclick={exportLogs} disabled={rows.length === 0}><Download size={11} />Export page</button>
+        <button type="button" class="btn btn-sm" onclick={exportLogs} disabled={rows.length === 0 || loading || Boolean(error)}><Download size={11} />Export page</button>
         <button type="button" class="btn btn-sm" onclick={onViewAll}>View all</button>
       </div>
     </div>
@@ -227,7 +255,7 @@
                 <td class="text-px10 text-zinc-300">{compactNumber(log.totalTokens, 1)}</td>
                 <td class="text-px10 text-zinc-300">{duration(log.latencyMs)}</td>
                 <td class="text-px10 text-zinc-300">{money(log.cost, true)}</td>
-                <td class="max-w-[160px] truncate text-px10 text-zinc-300">{log.keyAlias || (log.keyId ? maskKeyId(log.keyId) : "—")}</td>
+                <td class="max-w-[160px] truncate text-px10 text-zinc-300">{keyLabel(log)}</td>
               </tr>
             {/each}
           </tbody>

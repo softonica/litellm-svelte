@@ -16,6 +16,32 @@ export function logsPanelState(input: {
   return "table";
 }
 
+export interface LogsQueryKeyInput {
+  range: string;
+  page: number;
+  pageSize: number;
+  status: string;
+  model: string;
+  cache: string;
+  search: string;
+  sortBy: string;
+  sortOrder: string;
+}
+
+export function logsQueryKey(input: LogsQueryKeyInput): string {
+  return JSON.stringify([
+    input.range,
+    input.page,
+    input.pageSize,
+    input.status,
+    input.model,
+    input.cache,
+    input.search,
+    input.sortBy,
+    input.sortOrder,
+  ]);
+}
+
 export type UsageViewState = "loading" | "error" | "empty" | "ready";
 
 export function overviewUsageState(input: {
