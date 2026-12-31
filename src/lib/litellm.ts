@@ -1,5 +1,5 @@
-import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyPoint, DashboardData, DeploymentWarning, HealthCheck, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RequestLog, RouterField, Team, TeamMember, User } from '../types';
-import { dailyFromLogs } from './analytics';
+import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyPoint, DashboardData, DeploymentWarning, HealthCheck, LogFetchResult, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, User } from '../types';
+import { dailyFromLogs, logsQueryWindow } from './analytics';
 import { isoDate } from './format';
 
 type JsonRecord = Record<string, unknown>;
@@ -500,26 +500,55 @@ export async function diagnoseLiteLLM(config: ConnectionConfig): Promise<Connect
   return { ready: true, modelsCount: modelCount, health, checks, testedAt: new Date().toISOString() };
 }
 
-async function fetchSpendLogs(config: ConnectionConfig, start: string, end: string): Promise<unknown> {
+function normalizeLogRows(payload: unknown): RequestLog[] {
+  const body = asRecord(payload);
+  const rawLogs = Array.isArray(payload) ? payload : Array.isArray(body.data) ? body.data : Array.isArray(body.results) ? body.results : [];
+  return rawLogs.map(normalizeLog).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+export async function fetchLogs(
+  config: ConnectionConfig,
+  range: RangeKey,
+  options: { now?: number; maxPages?: number; pageSize?: number } = {},
+): Promise<LogFetchResult> {
+  const cleanConfig = { ...config, baseUrl: normalizeBaseUrl(config.baseUrl) };
+  const { now = Date.now(), maxPages = 10, pageSize = 1000 } = options;
+  const { start, end } = logsQueryWindow(range, now);
   const query = `start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`;
-  const first = await apiRequest<unknown>(config, `/spend/logs/v2?${query}&page=1&page_size=1000`);
+  const first = await apiRequest<unknown>(cleanConfig, `/spend/logs/v2?${query}&page=1&page_size=${pageSize}`);
   const body = asRecord(first);
-  const firstRows = Array.isArray(body.data) ? body.data : [];
-  const totalPages = Math.min(Math.max(1, asNumber(body.total_pages, 1)), 10);
-  if (totalPages <= 1) return first;
-  const rest = await Promise.allSettled(
-    Array.from({ length: totalPages - 1 }, (_, index) =>
-      apiRequest<unknown>(config, `/spend/logs/v2?${query}&page=${index + 2}&page_size=1000`),
-    ),
-  );
-  const allRows = [...firstRows];
-  rest.forEach((result) => {
-    if (result.status === 'fulfilled') {
-      const pageBody = asRecord(result.value);
-      if (Array.isArray(pageBody.data)) allRows.push(...pageBody.data);
-    }
-  });
-  return { ...body, data: allRows };
+  const rawTotalPages = Math.max(1, asNumber(body.total_pages, 1));
+  const totalPages = Math.min(rawTotalPages, maxPages);
+  const rows: unknown[] = Array.isArray(body.data) ? [...body.data] : [];
+  if (totalPages > 1) {
+    const rest = await Promise.allSettled(
+      Array.from({ length: totalPages - 1 }, (_, index) =>
+        apiRequest<unknown>(cleanConfig, `/spend/logs/v2?${query}&page=${index + 2}&page_size=${pageSize}`),
+      ),
+    );
+    rest.forEach((result) => {
+      if (result.status === 'fulfilled') {
+        const pageBody = asRecord(result.value);
+        if (Array.isArray(pageBody.data)) rows.push(...pageBody.data);
+      }
+    });
+  }
+  const logs = rows.map(normalizeLog).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  return {
+    logs,
+    total: asNumber(body.total, 0) || logs.length,
+    pagesFetched: totalPages,
+    truncated: rawTotalPages > maxPages,
+  };
+}
+
+export async function fetchRecentLogs(config: ConnectionConfig, limit = 200, now = Date.now()): Promise<RequestLog[]> {
+  const cleanConfig = { ...config, baseUrl: normalizeBaseUrl(config.baseUrl) };
+  const start = new Date(now - 59 * 86400000);
+  const end = new Date(now);
+  const query = `start_date=${encodeURIComponent(`${isoDate(start)} 00:00:00`)}&end_date=${encodeURIComponent(`${isoDate(end)} 23:59:59`)}`;
+  const payload = await apiRequest<unknown>(cleanConfig, `/spend/logs/v2?${query}&page=1&page_size=${limit}`);
+  return normalizeLogRows(payload);
 }
 
 /** Lightweight deployment refresh for model-management actions. */
@@ -531,15 +560,13 @@ export async function fetchModelDeployments(config: ConnectionConfig): Promise<M
   return rows.filter((row) => row && typeof row === 'object').map((row, index) => normalizeDeployment(row, index));
 }
 
-export async function loadLiveData(config: ConnectionConfig): Promise<DashboardData> {
+export async function loadCoreData(config: ConnectionConfig): Promise<DashboardData> {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   const cleanConfig = { ...config, baseUrl };
   const now = new Date();
   const start = new Date(now.getTime() - 59 * 86400000);
   const startDate = isoDate(start);
   const endDate = isoDate(now);
-  const logStart = `${startDate} 00:00:00`;
-  const logEnd = `${endDate} 23:59:59`;
   let health: { status: string; db?: string };
   let readinessError = '';
   try { health = await testConnection(cleanConfig); }
@@ -548,9 +575,8 @@ export async function loadLiveData(config: ConnectionConfig): Promise<DashboardD
     health = { status: 'degraded' };
     readinessError = `Readiness: ${error.message}`;
   }
-  const [dailyResult, logsResult, modelInfoResult, modelListResult, keysResult, teamsResult, usersResult, budgetsResult, credentialsResult, providerFieldsResult, passThroughResult, healthLatestResult, warningsResult, routerSettingsResult, deprecationsResult] = await Promise.allSettled([
+  const [dailyResult, modelInfoResult, modelListResult, keysResult, teamsResult, usersResult, budgetsResult, credentialsResult, providerFieldsResult, passThroughResult, healthLatestResult, warningsResult, routerSettingsResult, deprecationsResult] = await Promise.allSettled([
     apiRequest<unknown>(cleanConfig, `/user/daily/activity?start_date=${startDate}&end_date=${endDate}&page=1&page_size=1000&include_current_utc_day=true`),
-    fetchSpendLogs(cleanConfig, logStart, logEnd),
     apiRequest<unknown>(cleanConfig, '/v2/model/info?include_team_models=true&page=1&size=200'),
     apiRequest<unknown>(cleanConfig, '/v1/models'),
     apiRequest<unknown>(cleanConfig, '/key/list?page=1&size=100&return_full_object=true'),
@@ -572,7 +598,6 @@ export async function loadLiveData(config: ConnectionConfig): Promise<DashboardD
     return fallback;
   };
   const dailyPayload = valueOr(dailyResult, null, 'Daily activity');
-  const logsPayload = valueOr(logsResult, null, 'Spend logs');
   const modelInfoPayload = valueOr(modelInfoResult, null, 'Model info');
   const modelListPayload = valueOr(modelListResult, null, 'Accessible models');
   const keysPayload = valueOr(keysResult, null, 'Virtual keys');
@@ -586,11 +611,9 @@ export async function loadLiveData(config: ConnectionConfig): Promise<DashboardD
   const warningsPayload = valueOr(warningsResult, null, 'Deployment warnings');
   const routerSettingsPayload = valueOr(routerSettingsResult, null, 'Router settings');
   const deprecationsPayload = valueOr(deprecationsResult, null, 'Model deprecations');
-  if (!dailyPayload && !logsPayload && !modelInfoPayload && !modelListPayload) throw new LiteLLMError(partialErrors.join(' · ') || 'Tidak ada data yang dapat dibaca.');
+  if (!dailyPayload && !modelInfoPayload && !modelListPayload) throw new LiteLLMError(partialErrors.join(' · ') || 'Tidak ada data yang dapat dibaca.');
 
-  const logsBody = asRecord(logsPayload);
-  const rawLogs = Array.isArray(logsPayload) ? logsPayload : Array.isArray(logsBody.data) ? logsBody.data : Array.isArray(logsBody.results) ? logsBody.results : [];
-  const logs = rawLogs.map(normalizeLog).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  const logs: RequestLog[] = [];
   const modelBody = asRecord(modelInfoPayload);
   const modelListBody = asRecord(modelListPayload);
   const detailedModels = Array.isArray(modelInfoPayload) ? modelInfoPayload : Array.isArray(modelBody.data) ? modelBody.data : Array.isArray(modelBody.models) ? modelBody.models : [];
@@ -676,10 +699,16 @@ export async function loadLiveData(config: ConnectionConfig): Promise<DashboardD
     generatedAt: new Date().toISOString(),
     source: 'live',
     partialErrors,
-    logTotal: asNumber(logsBody.total, logs.length),
+    logTotal: undefined,
     keyTotal: asNumber(keyBody.total_count, keys.length),
     health,
   };
+}
+
+export async function loadLiveData(config: ConnectionConfig): Promise<DashboardData> {
+  const core = await loadCoreData(config);
+  const { logs, total } = await fetchLogs(config, '30d');
+  return { ...core, logs, logTotal: total };
 }
 
 export async function checkModelHealth(config: ConnectionConfig, model: string): Promise<ModelInfo['status']> {

@@ -29,6 +29,13 @@ export interface RequestLog {
   metadata: Record<string, string | number | boolean | null>;
 }
 
+export interface LogFetchResult {
+  logs: RequestLog[];
+  total: number;
+  pagesFetched: number;
+  truncated: boolean;
+}
+
 export interface ModelInfo {
   id: string;
   name: string;
