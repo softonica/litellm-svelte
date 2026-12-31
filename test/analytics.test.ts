@@ -4,6 +4,7 @@ import {
   dailyFromLogs,
   filterByPeriod,
   filterDailyRange,
+  filterPreviousDailyRange,
   metricValue,
   rangeHours,
   rangeWindowMs,
@@ -49,10 +50,11 @@ test("range helpers", () => {
 });
 
 test("filterByPeriod 12h current and previous windows", () => {
+  const base = Date.now();
   const logs = [
-    logAt("cur", now - 3600000),
-    logAt("prev", now - 13 * 3600000),
-    logAt("old", now - 25 * 3600000),
+    logAt("cur", base - 3600000),
+    logAt("prev", base - 13 * 3600000),
+    logAt("old", base - 25 * 3600000),
   ];
   assert.deepEqual(filterByPeriod(logs, "12h", false).map((log) => log.id), ["cur"]);
   assert.deepEqual(filterByPeriod(logs, "12h", true).map((log) => log.id), ["prev"]);
@@ -106,6 +108,20 @@ test("filterDailyRange keeps only dates in the selected window without padding",
   assert.deepEqual(filterDailyRange(daily, "12h", now).map((d) => d.date), ["2026-12-31"]);
   assert.deepEqual(filterDailyRange(daily, "7d", now).map((d) => d.date), ["2026-12-30", "2026-12-31"]);
   assert.deepEqual(filterDailyRange(daily, "30d", now).map((d) => d.date), ["2026-12-01", "2026-12-30", "2026-12-31"]);
+});
+
+test("filterPreviousDailyRange returns the prior window without padding", () => {
+  const now = Date.UTC(2026, 11, 31, 12, 0, 0);
+  const daily = [
+    day("2026-12-31", m({ requests: 1 })),
+    day("2026-12-24", m({ requests: 1 })),
+    day("2026-12-23", m({ requests: 1 })),
+    day("2026-12-16", m({ requests: 1 })),
+    day("2026-12-15", m({ requests: 1 })),
+    day("2026-12-30", m({ requests: 1 })),
+  ];
+  assert.deepEqual(filterPreviousDailyRange(daily, "24h", now).map((d) => d.date), ["2026-12-30"]);
+  assert.deepEqual(filterPreviousDailyRange(daily, "7d", now).map((d) => d.date), ["2026-12-16", "2026-12-23"]);
 });
 
 test("summarizeDailyMetrics sums all metric fields", () => {

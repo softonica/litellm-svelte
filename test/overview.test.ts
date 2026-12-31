@@ -1,10 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hasLogsFilters, logsPanelState, logsQueryKey, maskKeyId, overviewUsageState, resolveLogsPage } from "../src/lib/overview.ts";
+import { hasLogsFilters, logsPanelState, logsQueryKey, maskKeyId, overviewUsageState, resolveLogsPage, toDailyPoints } from "../src/lib/overview.ts";
 
 test("maskKeyId keeps short ids and masks long hashes", () => {
   assert.equal(maskKeyId("short-key"), "short-key");
   assert.equal(maskKeyId("84f85d84e300acc0883add3a0b1368dc"), "84f85d84…");
+});
+
+test("toDailyPoints maps aggregate metrics to chart points without padding", () => {
+  const points = toDailyPoints([
+    {
+      date: "2026-12-31",
+      metrics: {
+        spend: 1.5, requests: 3, successful: 2, failed: 1, tokens: 120,
+        promptTokens: 80, completionTokens: 40, cacheReadTokens: 30,
+        cacheCreationTokens: 5, responseTimeMs: 600, timedRequests: 2,
+      },
+    },
+  ]);
+  assert.equal(points.length, 1);
+  assert.deepEqual(points[0], {
+    date: "2026-12-31", requests: 3, successful: 2, failed: 1, cached: 0,
+    spend: 1.5, promptTokens: 80, completionTokens: 40, totalTokens: 120,
+    p50: 0, p99: 0,
+  });
 });
 
 test("overviewUsageState distinguishes loading, error, empty, and ready", () => {

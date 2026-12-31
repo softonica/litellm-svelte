@@ -231,6 +231,17 @@ export function filterDailyRange<T extends { date: string }>(points: readonly T[
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
+export function filterPreviousDailyRange<T extends { date: string }>(points: readonly T[], range: RangeKey, now = Date.now()): T[] {
+  const daysBack = range === '12h' || range === '24h' ? 0 : rangeDays(range);
+  const today = new Date(now);
+  today.setUTCHours(0, 0, 0, 0);
+  const endKey = isoDate(new Date(today.getTime() - (daysBack + 1) * 86400000));
+  const startKey = isoDate(new Date(today.getTime() - (daysBack * 2 + 1) * 86400000));
+  return points
+    .filter((point) => point.date >= startKey && point.date <= endKey)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export interface BreakdownRow {
   name: string;
   metrics: DailyMetrics;

@@ -1,5 +1,23 @@
+import type { DailyPoint, DailySeriesPoint } from "../types";
+
 export function maskKeyId(id: string): string {
   return id.length <= 12 ? id : `${id.slice(0, 8)}…`;
+}
+
+export function toDailyPoints(points: readonly DailySeriesPoint[]): DailyPoint[] {
+  return points.map((point) => ({
+    date: point.date,
+    requests: point.metrics.requests,
+    successful: point.metrics.successful,
+    failed: point.metrics.failed,
+    cached: 0,
+    spend: point.metrics.spend,
+    promptTokens: point.metrics.promptTokens,
+    completionTokens: point.metrics.completionTokens,
+    totalTokens: point.metrics.tokens,
+    p50: 0,
+    p99: 0,
+  }));
 }
 
 export type LogsPanelState = "loading" | "error" | "empty-filtered" | "hidden" | "table";

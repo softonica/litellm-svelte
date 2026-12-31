@@ -2,11 +2,14 @@
   import { app, refresh } from "#lib/app.svelte.ts";
   import { navigateTo } from "#lib/nav.ts";
   import Overview from "#components/Overview.svelte";
+
+  const overviewLogs = $derived(app.recentLogs.filter((log) => app.model === "all" || log.model === app.model));
 </script>
 
 <Overview
   data={app.data}
   loading={app.loading}
+  logs={overviewLogs}
   range={app.range}
   onRangeChange={(next) => (app.range = next)}
   model={app.model}
