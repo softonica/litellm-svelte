@@ -9,7 +9,7 @@
   import EmptyState from "./EmptyState.svelte";
   import FilterPanel from "./FilterPanel.svelte";
   import InfoTooltip from "./InfoTooltip.svelte";
-  import HealthDot from "./HealthDot.svelte";
+  import LogStatusBadge from "./LogStatusBadge.svelte";
   import ProviderMark from "./ProviderMark.svelte";
   import RangeSelect from "./RangeSelect.svelte";
   import SearchField from "./SearchField.svelte";
@@ -210,9 +210,7 @@
                 </td>
                 <td class="text-px9 text-zinc-500">{timeLabel(log.timestamp)}</td>
                 <td>
-                  <span class={`badge ${log.status === "error" ? "border-red-400/10 text-red-300" : "text-emerald-300"}`}>
-                    <HealthDot status={log.status === "error" ? "unhealthy" : "healthy"} />{log.httpStatus} {log.status === "error" ? "Failed" : "Success"}
-                  </span>
+                  <LogStatusBadge {log} />
                   {#if log.cached}<span class="ml-1 text-px8 text-violet-400">CACHE</span>{/if}
                 </td>
                 <td>

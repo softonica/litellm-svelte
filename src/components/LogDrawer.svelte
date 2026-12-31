@@ -4,7 +4,7 @@
   import { compactNumber, copyText, downloadFile, duration, money, timeLabel } from "../lib/format";
   import Drawer from "./Drawer.svelte";
   import InfoTooltip from "./InfoTooltip.svelte";
-  import HealthDot from "./HealthDot.svelte";
+  import LogStatusBadge from "./LogStatusBadge.svelte";
 
   let {
     log,
@@ -29,9 +29,7 @@
   <Drawer open onClose={onClose} title={log.requestId} subtitle={`${timeLabel(log.timestamp)} · ${log.sessionId}`}>
     <div class="border-b divider p-4 sm:p-5">
       <div class="flex flex-wrap items-center gap-2">
-        <span class={`badge ${log.status === "error" ? "border-red-400/20 text-red-300" : "border-emerald-400/20 text-emerald-300"}`}>
-          <HealthDot status={log.status === "error" ? "unhealthy" : "healthy"} />{log.httpStatus} · {log.status}
-        </span>
+        <LogStatusBadge {log} />
         <span class="badge">{log.callType}</span>
         {#if log.cached}<span class="badge text-violet-300">Cache hit</span>{/if}
       </div>
