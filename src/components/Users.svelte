@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { Check, Pencil, Plus, Search, Trash2, UserRound, X } from "@lucide/svelte";
+  import { Check, Pencil, Plus, Trash2, UserRound } from "@lucide/svelte";
   import type { ConnectionConfig, DashboardData, User } from "../types";
   import { createUser, deleteUser, updateUser, type UserInput } from "../lib/litellm";
   import { compactNumber, dateLabel, money } from "../lib/format";
   import EmptyState from "./EmptyState.svelte";
+  import FilterPanel from "./FilterPanel.svelte";
   import InfoTooltip from "./InfoTooltip.svelte";
   import HealthDot from "./HealthDot.svelte";
   import Modal from "./Modal.svelte";
+  import SearchField from "./SearchField.svelte";
   import UserFormModal from "./UserFormModal.svelte";
 
   let {
@@ -38,6 +40,8 @@
       return !query || `${user.id} ${user.alias} ${user.email} ${user.role}`.toLowerCase().includes(query);
     }),
   );
+  const activeUserFilters = $derived(role !== "all" ? 1 : 0);
+  const clearUserFilters = () => { role = "all"; };
   const totalSpend = $derived(data.users.reduce((sum, user) => sum + user.spend, 0));
   const admins = $derived(data.users.filter((user) => user.role.includes("admin")).length);
   const withBudget = $derived(data.users.filter((user) => user.maxBudget > 0).length);
@@ -94,22 +98,21 @@
 
   <section class="stagger-in panel overflow-hidden" style="--stagger:1">
     <div class="flex flex-col gap-2 border-b divider p-2.5 sm:p-3 md:flex-row md:items-center">
-      <div class="relative flex-1 md:max-w-sm">
-        <Search size={12} class="absolute left-3 top-2.5 text-zinc-600" />
-        <input class="input h-8 pl-8 pr-8 text-px10" placeholder="Search user ID, alias, email, role…" bind:value={search} />
-        {#if search}<button class="absolute right-2.5 top-2.5 text-zinc-500" onclick={() => (search = "")} aria-label="Clear search"><X size={12} /></button>{/if}
-      </div>
-      <div class="flex gap-2 md:ml-auto">
-        <select class="select h-8 flex-1 text-px10 md:w-[180px]" bind:value={role}>
-          <option value="all">All roles</option>
-          {#each roles as item (item)}<option value={item}>{item}</option>{/each}
-        </select>
-      </div>
-      <div class="flex items-center gap-2">
+      <SearchField bind:value={search} placeholder="Search user ID, alias, email, role…" class="flex-1 md:max-w-sm" />
+      <div class="flex items-center gap-2 md:ml-auto">
         <InfoTooltip text="Management operations dikirim langsung ke LiteLLM (/user/*)." />
         <button class="btn btn-primary h-8 text-px10" onclick={() => (createOpen = true)}><Plus size={12} />Create user</button>
       </div>
     </div>
+    <FilterPanel activeCount={activeUserFilters} onReset={clearUserFilters}>
+      <div class="sm:max-w-[220px]">
+        <span class="filter-label">Role</span>
+        <select class="select h-8 text-px10" bind:value={role}>
+          <option value="all">All roles</option>
+          {#each roles as item (item)}<option value={item}>{item}</option>{/each}
+        </select>
+      </div>
+    </FilterPanel>
 
     {#if filtered.length}
       <div class="table-wrap">
