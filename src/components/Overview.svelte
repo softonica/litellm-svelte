@@ -60,7 +60,9 @@
       .sort((a, b) => b.metrics.spend - a.metrics.spend),
   );
   const visibleProviderSpend = $derived(providerRows.reduce((sum, row) => sum + row.metrics.spend, 0));
-  const showProviderPanel = $derived(model === "all" && allProviders.length > 0);
+  const showProviderPanel = $derived(
+    model === "all" && allProviders.some((row) => row.name.toLowerCase() !== "unknown" && row.metrics.spend > 0),
+  );
 
   const allKeys = $derived(rollupBreakdown(aggregateDaily, "apiKeys"));
   const topKeyRows = $derived(
@@ -185,7 +187,7 @@
     </div>
 
     {#if showProviderPanel || showKeysPanel}
-      <section class="grid gap-2.5 sm:gap-3 lg:grid-cols-[1.2fr_1fr]">
+      <section class={`grid gap-2.5 sm:gap-3 ${showProviderPanel && showKeysPanel ? "lg:grid-cols-[1.2fr_1fr]" : ""}`}>
         {#if showProviderPanel}
           <div class="stagger-in panel min-w-0 overflow-hidden" style="--stagger:3">
             <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4">
