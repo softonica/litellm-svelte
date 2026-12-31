@@ -2,18 +2,22 @@
   import {
     AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Layers3, Loader2, RefreshCw,
   } from "@lucide/svelte";
-  import type { ConnectionConfig, DashboardData, PageKey, RangeKey, RequestLog } from "../types";
+  import type { ConnectionConfig, DashboardData, PageKey, RangeKey, RequestLog, UsageBucket } from "../types";
   import {
     filterDailyRange, filterPreviousDailyRange, rollupBreakdown, summarize, summarizeDailyMetrics,
   } from "../lib/analytics";
   import { compactNumber, duration, money, percentChange } from "../lib/format";
-  import { overviewUsageState, toDailyPoints } from "../lib/overview";
+  import { fetchUsageBuckets } from "../lib/litellm";
+  import {
+    bucketSpecForRange, overviewUsageState, resolveOverviewSeries, toDailyPoints, topModelsByRequests,
+  } from "../lib/overview";
   import EmptyState from "./EmptyState.svelte";
   import InfoTooltip from "./InfoTooltip.svelte";
   import OverviewLogs from "./OverviewLogs.svelte";
   import RangeSelect from "./RangeSelect.svelte";
   import Sparkline from "./Sparkline.svelte";
   import SuccessRateChart from "./SuccessRateChart.svelte";
+  import TopModelsChart from "./TopModelsChart.svelte";
   import TrafficChart from "./TrafficChart.svelte";
 
   let {
@@ -46,7 +50,16 @@
     onNavigate: (page: PageKey) => void;
   } = $props();
 
+  let bucketPoints = $state<UsageBucket[]>([]);
+  let bucketComplete = $state(true);
+  let bucketTruncated = $state(false);
+  let bucketRequestFailed = $state(false);
+  let bucketRetryToken = $state(0);
+  let lastConsumedBucketRetry = 0;
+  let bucketRequestSeq = 0;
+
   const activeRange = $derived(range === "12h" ? "24h" : range);
+  const bucketSpec = $derived(bucketSpecForRange(activeRange));
   const sortedModels = $derived([...data.models].sort((a, b) => a.name.localeCompare(b.name)));
   const allDaily = $derived(data.daily ?? []);
   const modelPoints = $derived(data.dailyByModel?.[model] ?? []);
@@ -62,9 +75,15 @@
   const previous = $derived(summarizeDailyMetrics(previousDaily));
   const errorRate = $derived(current.requests ? (current.failed / current.requests) * 100 : 0);
   const previousErrorRate = $derived(previous.requests ? (previous.failed / previous.requests) * 100 : 0);
-  const errorSpark = $derived(series.map((point) => (point.requests ? (point.failed / point.requests) * 100 : 0)));
   const dailyFailed = $derived(data.partialErrors.some((item) => item.startsWith("Daily activity:")));
   const usageState = $derived(overviewUsageState({ loading, dailyFailed, dayCount: daily.length }));
+  const chartSeries = $derived(resolveOverviewSeries({ daily: series, buckets: bucketPoints, bucketComplete }));
+  const usingBuckets = $derived(chartSeries !== series);
+  const chartPreviousSeries = $derived(usingBuckets ? [] : previousSeries);
+  const bucketModeLabel = $derived(bucketSpec?.bucketMinutes === 60 ? "Hourly (UTC)" : "6-hour (UTC)");
+  const bucketUnavailableLabel = $derived(bucketSpec?.bucketMinutes === 60 ? "Hourly unavailable" : "6-hour unavailable");
+  const errorSpark = $derived(chartSeries.map((point) => (point.requests ? (point.failed / point.requests) * 100 : 0)));
+  const topModels = $derived(topModelsByRequests({ daily: aggregateDaily, model, totals: current, limit: 6 }));
   const modelDescription = $derived(model === "all" ? "all models" : model);
   const rangeDescription = $derived(
     activeRange === "24h" ? "Today" : activeRange === "7d" ? "the last 7 days" : "the last 30 days",
@@ -82,6 +101,45 @@
   const logStats = $derived(summarize(logs));
   const showProviderPanel = $derived(providerCosts.length > 0);
   const showLatencyPanel = $derived(logs.length > 0);
+
+  $effect(() => {
+    const spec = bucketSpec;
+    const queryModel = model === "all" ? undefined : model;
+    const generatedAt = data.generatedAt;
+    const state = usageState;
+    const retry = bucketRetryToken;
+    const manualRetry = retry > lastConsumedBucketRetry;
+    if (manualRetry) lastConsumedBucketRetry = retry;
+    const seq = ++bucketRequestSeq;
+    if (!spec || state !== "ready") {
+      bucketPoints = [];
+      bucketComplete = true;
+      bucketTruncated = false;
+      bucketRequestFailed = false;
+      return;
+    }
+    bucketRequestFailed = false;
+    fetchUsageBuckets(config, {
+      start: spec.start,
+      end: spec.end,
+      bucketMinutes: spec.bucketMinutes,
+      model: queryModel,
+      refresh: manualRetry,
+    })
+      .then((response) => {
+        if (seq !== bucketRequestSeq) return;
+        bucketPoints = response.buckets;
+        bucketComplete = response.complete && !response.truncated;
+        bucketTruncated = response.truncated;
+      })
+      .catch(() => {
+        if (seq !== bucketRequestSeq) return;
+        bucketPoints = [];
+        bucketComplete = false;
+        bucketTruncated = false;
+        bucketRequestFailed = true;
+      });
+  });
 
   const handleModelChange = (event: Event) => onModelChange((event.currentTarget as HTMLSelectElement).value);
 </script>
@@ -158,6 +216,23 @@
       </div>
       <div class="p-3 sm:p-4"><div class="skeleton h-[232px] w-full"></div></div>
     </section>
+    <section class="stagger-in panel mt-2.5 overflow-hidden sm:mt-3" style="--stagger:3" aria-label="Loading top models">
+      <div class="flex min-h-10 items-center justify-between gap-2 px-3 py-2 sm:px-4">
+        <div class="skeleton h-3 w-36"></div>
+        <div class="skeleton h-3 w-28"></div>
+      </div>
+      <div class="space-y-2 px-3 pb-3 sm:px-4 sm:pb-4">
+        {#each [0, 1, 2, 3, 4] as index (index)}
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="skeleton h-2.5 w-32"></div>
+              <div class="skeleton h-2.5 w-16"></div>
+            </div>
+            <div class="skeleton h-1.5 w-full"></div>
+          </div>
+        {/each}
+      </div>
+    </section>
   {:else if usageState === "error"}
     <section class="stagger-in panel">
       <div class="flex min-h-56 flex-col items-center justify-center gap-3 px-6 text-center">
@@ -192,14 +267,26 @@
     <section class="mb-2.5 grid gap-2.5 sm:mb-3 sm:gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(290px,.9fr)]">
       <div class="stagger-in panel min-w-0 overflow-hidden" style="--stagger:2">
         <div class="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 sm:px-4">
-          <h3 class="text-px10 font-medium text-zinc-300">Request volume</h3>
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="text-px10 font-medium text-zinc-300">Request volume</h3>
+            {#if usingBuckets}
+              <span class="rounded border divider px-1.5 py-0.5 text-px9 text-zinc-500">{bucketModeLabel}</span>
+            {:else if bucketRequestFailed}
+              <span class="flex items-center gap-1 text-px9 text-zinc-500">
+                {bucketUnavailableLabel}
+                <button type="button" class="underline decoration-dotted underline-offset-2 hover:text-zinc-300" onclick={() => (bucketRetryToken += 1)}>Retry</button>
+              </span>
+            {/if}
+          </div>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:linear-gradient(to top, var(--chart-hit-low), var(--chart-hit-high))"></span>Success</span>
             <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-failed)"></span>Failed</span>
-            <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-volume-prev)"></span>Period before</span>
+            {#if !usingBuckets}
+              <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-volume-prev)"></span>Period before</span>
+            {/if}
           </div>
         </div>
-        <div class="px-1 pb-1"><TrafficChart data={series} previous={previousSeries} mode="status" /></div>
+        <div class="px-1 pb-1"><TrafficChart data={chartSeries} previous={chartPreviousSeries} mode="status" /></div>
       </div>
       <div class="stagger-in panel min-w-0 overflow-hidden" style="--stagger:3">
         <div class="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 sm:px-4">
@@ -212,9 +299,13 @@
             <span class="tabular text-px10 text-zinc-300">{(100 - errorRate).toFixed(2)}%</span>
           </div>
         </div>
-        <div class="px-1 pb-1"><SuccessRateChart data={series} /></div>
+        <div class="px-1 pb-1"><SuccessRateChart data={chartSeries} /></div>
       </div>
     </section>
+
+    {#if topModels.length > 0}
+      <TopModelsChart rows={topModels} onSelectModel={onModelChange} />
+    {/if}
 
   {/if}
 
