@@ -1,4 +1,4 @@
-# Bucketed Request Volume for Overview (Option 2)
+# Bucketed Request Volume & Top Models for Overview (Option 2)
 
 Date: 2026-12-31
 Status: proposed
@@ -8,11 +8,13 @@ Scope: local sidecar (`ops/log-trim-proxy.py`), nginx route, and frontend Overvi
 
 Overview's Request volume and Success rate charts use `/user/daily/activity`, which is daily-only. For Today (`24h`) the API returns one daily bucket; for `7d` it returns daily buckets. The default LiteLLM UI is also daily-only.
 
-This change adds a small local aggregation endpoint to the existing spend-log sidecar so the browser receives tiny bucketed aggregates instead of downloading spend logs:
+This change adds:
 
-- **Today (`24h`)**: 24 hourly buckets for the current UTC day.
-- **Last 7 days (`7d`)**: 6-hour buckets across the same 8-day UTC window used by the daily aggregate (32 buckets).
-- **30d**: stays on daily aggregate.
+1. A small local aggregation endpoint to the existing spend-log sidecar so the browser receives tiny bucketed aggregates instead of downloading spend logs:
+   - **Today (`24h`)**: 24 hourly buckets for the current UTC day.
+   - **Last 7 days (`7d`)**: 6-hour buckets across the same 8-day UTC window used by the daily aggregate (32 buckets).
+   - **30d**: stays on daily aggregate.
+2. A **Top models by requests** chart on Overview, built from the daily aggregate's `model_groups` breakdown (top 6 model groups by request count, with success/failed split; rest folded into “Other”).
 
 The sidecar aggregates server-side by reading `/spend/logs/v2` with the caller's `Authorization` header, so no database credentials or direct DB access are needed. If a bucket request fails, is empty, or is truncated, Overview falls back to the existing daily chart.
 
@@ -23,6 +25,7 @@ The sidecar aggregates server-side by reading `/spend/logs/v2` with the caller's
 - Sidecar uses the existing LiteLLM `/spend/logs/v2` API with forwarded auth; no new secrets, no DB access, no LiteLLM changes.
 - Optional model filter is honored (`model_group`).
 - Bucket endpoint failure/empty/truncation falls back to the existing daily chart; no broken or empty chart UI.
+- Overview shows a **Top models by requests** chart (top 6 + Other, success/failed split) for the active range/filter; hidden when there are no model request rows.
 - KPI cards, provider/latency panels, and Request logs panel remain unchanged.
 - Sidecar tests, frontend tests, `npm run check`, `npm run build`, and a live smoke test pass.
 
@@ -33,6 +36,7 @@ The sidecar aggregates server-side by reading `/spend/logs/v2` with the caller's
 - Previous-period bucket comparison line in v1 (KPI deltas still use daily previous-period totals; chart hides “Period before” in bucket mode).
 - Direct Postgres queries or storing DB credentials in the sidecar.
 - Client-side bulk log fetching.
+- Top-models chart by spend/tokens (this chart is request-count only); no per-model latency chart.
 - Changes to the default LiteLLM UI or backend.
 
 ## Approaches
@@ -157,7 +161,43 @@ export function resolveOverviewSeries(input: {
 - `bucketsToDailyPoints`: maps each bucket `start` to `DailyPoint.date` (`requests`, `successful`, `failed`, `spend`, `totalTokens = tokens`, token breakdowns; `cached = 0`, `p50/p99 = 0`).
 - `resolveOverviewSeries`: use mapped buckets only when `buckets` is non-empty, `bucketComplete !== false`, and the sum of bucket requests > 0; otherwise fall back to `daily`.
 
-### 3. Overview integration
+Top models helper:
+```ts
+export interface TopModelRow {
+  name: string;
+  requests: number;
+  successful: number;
+  failed: number;
+  share: number; // 0-100 of total requests
+  isOther: boolean;
+}
+export function topModelsByRequests(input: {
+  daily: readonly DailyAggregate[];
+  model: string;
+  totals: DailyTotals;
+  limit?: number; // default 6
+}): TopModelRow[]
+```
+- `model !== "all"`: return a single row for the selected model using filtered `totals` (`requests`, `successful`, `failed`, `share: 100`) when `totals.requests > 0`; otherwise `[]`.
+- `model === "all"`: roll up `model_groups` from the filtered `daily` aggregates, filter rows with `requests > 0`, sort by `requests` descending. Take top `limit` (default 6); if more model groups remain, fold their requests/successful/failed into one `Other` row (`isOther: true`). `share` = row.requests / totalRequests × 100 for each row (including Other). Return `[]` when total requests is 0.
+
+### 3. Top models by requests chart
+
+New component `src/components/TopModelsChart.svelte`:
+```ts
+let { rows, onSelectModel }: {
+  rows: TopModelRow[];
+  onSelectModel?: (name: string) => void;
+} = $props();
+```
+- Custom dashboard styling (not an official UI clone): a panel titled **Top models by requests** with a small Success/Failed legend.
+- Rows sorted by requests descending: model name, total requests, share %, and a horizontal bar whose length is `requests / maxRequests × 100%` of the widest row; inside the bar, the success portion uses the existing success/chart token and the failed portion uses `--chart-failed`.
+- Each row with `!isOther` is clickable and calls `onSelectModel(name)` to filter Overview to that model; `Other` is not clickable.
+- Renders nothing when `rows.length === 0` (parent also hides it).
+- Overview computes `topModels = topModelsByRequests({ daily: aggregateDaily, model, totals: current, limit: 6 })`, renders `<TopModelsChart rows={topModels} onSelectModel={onModelChange} />` only in `usageState === "ready"` and when `topModels.length > 0`, placed between the Request volume/Success rate row and the Request logs panel.
+- The chart uses daily `model_groups` breakdown for all ranges (Today/7d/30d); it does not depend on the bucket endpoint. Add a matching loading skeleton panel in the loading state.
+
+### 4. Overview integration
 
 - Fetch buckets only when `bucketSpecForRange(activeRange)` is non-null and the daily usage state is `"ready"` (or loading after data exists):
   - Window and bucket size come from `bucketSpecForRange(activeRange)`.
@@ -182,7 +222,7 @@ export function resolveOverviewSeries(input: {
 - KPI cards remain daily totals/deltas (unchanged); provider/latency panels and Request logs panel remain unchanged.
 - `Overview.svelte` already receives `config`; no new props needed. `src/routes/+page.svelte` unchanged unless a retry token is passed.
 
-### 4. Ops and host activation
+### 5. Ops and host activation
 
 - Update repo `ops/log-trim-proxy.py` and `ops/test_log_trim_proxy.py`.
 - Add `ops/nginx-lane-buckets.conf` snippet:
@@ -223,10 +263,12 @@ export function resolveOverviewSeries(input: {
   - `bucketSpecForRange` for 24h/7d/30d/12h (UTC bounds and bucket size).
   - `bucketsToDailyPoints`, `resolveOverviewSeries` fallback on null/empty/incomplete/zero-request.
   - `fetchUsageBuckets` query params/model/refresh and error handling.
+  - `topModelsByRequests`: sort by requests, top 6 + Other fold, share calculation, zero-request empty result, single-row model filter behavior.
 - `npm run check` (0 errors/0 warnings), `npm run build`.
 - Bounded Playwright smoke against local preview + mock endpoint:
-  - Today shows 24 hourly bars with hour labels; 7d shows 32 six-hour bars with date+hour labels; 30d unchanged; bucket failure falls back to daily chart; 0 console errors.
-- Live check: `https://aillm.gourl.my.id` Today/7d charts use buckets; `/spend/buckets` payload is small (~KB); `/spend/logs/` still trimmed.
+  - Today shows 24 hourly bars with hour labels; 7d shows 32 six-hour bars with date+hour labels; 30d unchanged; bucket failure falls back to daily chart.
+  - Top models by requests chart renders bars, success/failed split, top 6 + Other, and clicking a model filters Overview; hidden when no requests; 0 console errors.
+- Live check: `https://aillm.gourl.my.id` Today/7d charts use buckets; top models chart renders; `/spend/buckets` payload is small (~KB); `/spend/logs/` still trimmed.
 
 ## Calls made in this spec (confirm if different)
 
@@ -237,3 +279,4 @@ export function resolveOverviewSeries(input: {
 - Sidecar aggregates by fetching `/spend/logs/v2` server-side with forwarded auth (no direct DB access).
 - Fallback to daily chart on bucket error/empty/truncated; no partial-bucket chart.
 - Cache TTL 30s, max 32 entries, `refresh=1` bypass.
+- Top models chart uses daily `model_groups` breakdown (no bucket endpoint dependency), shows top 6 + Other by request count with success/failed split, and clicking a model filters Overview to that model; hidden when there are no requests.
