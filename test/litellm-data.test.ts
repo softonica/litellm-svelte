@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchLogsPage, fetchRecentLogs, loadCoreData, normalizeDailyActivity } from "../src/lib/litellm.ts";
+import { fetchLogsPage, fetchRecentLogs, fetchUsageBuckets, LiteLLMError, loadCoreData, normalizeDailyActivity } from "../src/lib/litellm.ts";
 
 (globalThis as any).window = {
   setTimeout: globalThis.setTimeout.bind(globalThis),
@@ -95,6 +95,52 @@ test("fetchLogsPage loads one page with server-side filters and sorting", async 
   assert.match(called, /search=abc/);
   assert.match(called, /sort_by=spend/);
   assert.match(called, /sort_order=asc/);
+});
+
+test("fetchUsageBuckets sends bucket query and normalizes response", async () => {
+  let called = "";
+  globalThis.fetch = async (input) => {
+    called = String(input);
+    return json({
+      start: "2026-12-31T00:00:00Z", end: "2026-12-31T23:59:59Z", bucketMinutes: 60,
+      buckets: [{ start: "2026-12-31T00:00:00Z", requests: 2, successful: 1, failed: 1, spend: 0.5, tokens: 10, promptTokens: 6, completionTokens: 4, cacheReadTokens: 0 }],
+      totals: { requests: 2, successful: 1, failed: 1, spend: 0.5, tokens: 10 },
+      complete: true, pagesFetched: 1, truncated: false,
+    });
+  };
+  const result = await fetchUsageBuckets(config, { start: "2026-12-31T00:00:00Z", end: "2026-12-31T23:59:59Z", bucketMinutes: 60, model: "m", refresh: true });
+  assert.match(called, /\/spend\/buckets\?/);
+  assert.match(called, /bucket=60/);
+  assert.match(called, /model=m/);
+  assert.match(called, /refresh=1/);
+  assert.equal(result.buckets.length, 1);
+  assert.equal(result.totals.requests, 2);
+});
+
+test("fetchUsageBuckets defaults missing response fields", async () => {
+  globalThis.fetch = async () => json({});
+  const result = await fetchUsageBuckets(config, {
+    start: "2026-12-24T00:00:00Z", end: "2026-12-31T23:59:59Z", bucketMinutes: 360,
+  });
+  assert.equal(result.start, "2026-12-24T00:00:00Z");
+  assert.equal(result.end, "2026-12-31T23:59:59Z");
+  assert.equal(result.bucketMinutes, 360);
+  assert.deepEqual(result.buckets, []);
+  assert.equal(result.totals.requests, 0);
+  assert.equal(result.totals.spend, 0);
+  assert.equal(result.complete, true);
+  assert.equal(result.pagesFetched, 0);
+  assert.equal(result.truncated, false);
+});
+
+test("fetchUsageBuckets throws LiteLLMError with status on HTTP error", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "bad bucket" }), {
+    status: 400, headers: { "content-type": "application/json" },
+  });
+  await assert.rejects(
+    () => fetchUsageBuckets(config, { start: "2026-12-31T00:00:00Z", end: "2026-12-31T23:59:59Z", bucketMinutes: 60 }),
+    (error: unknown) => error instanceof LiteLLMError && error.status === 400 && error.message === "bad bucket",
+  );
 });
 
 test("fetchRecentLogs requests one 50-row page", async () => {

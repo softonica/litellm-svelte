@@ -1,4 +1,4 @@
-import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyAggregate, DailyBreakdownEntry, DailyMetrics, DailySeriesPoint, DailyTotals, DashboardData, DeploymentWarning, HealthCheck, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, User } from '../types';
+import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyAggregate, DailyBreakdownEntry, DailyMetrics, DailySeriesPoint, DailyTotals, DashboardData, DeploymentWarning, HealthCheck, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, UsageBucket, UsageBucketsResponse, User } from '../types';
 import { emptyDailyTotals, rangeWindowMs } from './analytics';
 import { isoDate } from './format';
 
@@ -590,6 +590,56 @@ export async function fetchLogsPage(
     pageSize: asNumber(body.page_size, pageSize),
     totalPages: Math.max(1, asNumber(body.total_pages, 1)),
     capped: body.total_is_capped === true,
+  };
+}
+
+function normalizeUsageBucket(value: unknown): UsageBucket {
+  const row = asRecord(value);
+  return {
+    start: asString(row.start),
+    requests: asNumber(row.requests),
+    successful: asNumber(row.successful),
+    failed: asNumber(row.failed),
+    spend: asNumber(row.spend),
+    tokens: asNumber(row.tokens ?? row.total_tokens),
+    promptTokens: asNumber(row.promptTokens ?? row.prompt_tokens),
+    completionTokens: asNumber(row.completionTokens ?? row.completion_tokens),
+    cacheReadTokens: asNumber(row.cacheReadTokens ?? row.cache_read_input_tokens),
+  };
+}
+
+export async function fetchUsageBuckets(
+  config: ConnectionConfig,
+  options: { start: string; end: string; bucketMinutes: 60 | 360; model?: string; refresh?: boolean },
+): Promise<UsageBucketsResponse> {
+  const cleanConfig = { ...config, baseUrl: normalizeBaseUrl(config.baseUrl) };
+  const params = new URLSearchParams({
+    start: options.start,
+    end: options.end,
+    bucket: String(options.bucketMinutes),
+  });
+  if (options.model?.trim()) params.set('model', options.model.trim());
+  if (options.refresh) params.set('refresh', '1');
+  const payload = await apiRequest<unknown>(cleanConfig, `/spend/buckets?${params.toString()}`);
+  const body = asRecord(payload);
+  const totals = asRecord(body.totals);
+  const bucketMinutes = body.bucketMinutes === 60 || body.bucketMinutes === 360 ? body.bucketMinutes : options.bucketMinutes;
+  const buckets = Array.isArray(body.buckets) ? body.buckets.map(normalizeUsageBucket) : [];
+  return {
+    start: asString(body.start, options.start),
+    end: asString(body.end, options.end),
+    bucketMinutes,
+    buckets,
+    totals: {
+      requests: asNumber(totals.requests),
+      successful: asNumber(totals.successful),
+      failed: asNumber(totals.failed),
+      spend: asNumber(totals.spend),
+      tokens: asNumber(totals.tokens),
+    },
+    complete: body.complete !== false,
+    pagesFetched: asNumber(body.pagesFetched),
+    truncated: body.truncated === true,
   };
 }
 

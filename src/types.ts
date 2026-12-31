@@ -257,6 +257,29 @@ export interface DailySeriesPoint {
 
 export type DailyTotals = DailyMetrics;
 
+export interface UsageBucket {
+  start: string;
+  requests: number;
+  successful: number;
+  failed: number;
+  spend: number;
+  tokens: number;
+  promptTokens: number;
+  completionTokens: number;
+  cacheReadTokens: number;
+}
+
+export interface UsageBucketsResponse {
+  start: string;
+  end: string;
+  bucketMinutes: number;
+  buckets: UsageBucket[];
+  totals: { requests: number; successful: number; failed: number; spend: number; tokens: number };
+  complete: boolean;
+  pagesFetched: number;
+  truncated: boolean;
+}
+
 export interface DashboardData {
   logs: RequestLog[];
   models: ModelInfo[];
