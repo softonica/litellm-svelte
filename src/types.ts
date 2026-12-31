@@ -1,0 +1,255 @@
+export type PageKey = 'overview' | 'logs' | 'models' | 'keys' | 'teams' | 'users' | 'budgets' | 'playground' | 'console';
+export type RangeKey = '24h' | '7d' | '30d';
+export type DataSource = 'live';
+
+export interface RequestLog {
+  id: string;
+  requestId: string;
+  timestamp: string;
+  model: string;
+  provider: string;
+  project: string;
+  team: string;
+  keyAlias: string;
+  keyId: string;
+  environment: 'Production' | 'Staging';
+  status: 'success' | 'error';
+  httpStatus: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cost: number;
+  latencyMs: number;
+  ttftMs: number;
+  cached: boolean;
+  endUser: string;
+  callType: string;
+  error?: string;
+  sessionId: string;
+  metadata: Record<string, string | number | boolean | null>;
+}
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  provider: string;
+  upstream: string;
+  mode: string;
+  inputPrice: number;
+  outputPrice: number;
+  contextWindow: number;
+  status: 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
+  deployments: number;
+  region: string;
+  rpmLimit: number;
+  tpmLimit: number;
+}
+
+export interface ModelDeployment {
+  id: string;
+  modelName: string;
+  provider: string;
+  upstream: string;
+  mode: string;
+  blocked: boolean;
+  params: Record<string, unknown>;
+  info: Record<string, unknown>;
+  raw: Record<string, unknown>;
+}
+
+export interface ApiKey {
+  id: string;
+  alias: string;
+  prefix: string;
+  team: string;
+  project: string;
+  models: string[];
+  spend: number;
+  budget: number;
+  budgetDuration: string;
+  rpm: number;
+  tpm: number;
+  createdAt: string;
+  lastUsed: string | null;
+  status: 'active' | 'blocked' | 'revoked';
+  environment: 'Production' | 'Staging';
+  userId: string;
+  teamId?: string;
+  budgetId?: string;
+}
+
+export interface TeamMember {
+  userId: string;
+  email?: string;
+  role: string;
+  spend: number;
+  maxBudget: number;
+}
+
+export interface Team {
+  id: string;
+  alias: string;
+  members: TeamMember[];
+  spend: number;
+  maxBudget: number;
+  models: string[];
+  rpm: number;
+  tpm: number;
+  budgetDuration: string;
+  blocked: boolean;
+  createdAt: string;
+  raw: Record<string, unknown>;
+}
+
+export interface User {
+  id: string;
+  alias: string;
+  email: string;
+  role: string;
+  spend: number;
+  maxBudget: number;
+  teams: string[];
+  models: string[];
+  rpm: number;
+  tpm: number;
+  blocked: boolean;
+  createdAt: string;
+  raw: Record<string, unknown>;
+}
+
+export interface Budget {
+  id: string;
+  name: string;
+  maxBudget: number;
+  softBudget: number;
+  rpm: number;
+  tpm: number;
+  duration: string;
+  resetAt: string;
+  raw: Record<string, unknown>;
+}
+
+export interface CredentialFieldDef {
+  key: string;
+  label: string;
+  placeholder: string | null;
+  tooltip: string | null;
+  required: boolean;
+  fieldType: string;
+  options: string[] | null;
+  defaultValue: string | null;
+}
+
+export interface ProviderFieldDef {
+  provider: string;
+  providerDisplayName: string;
+  litellmProvider: string;
+  credentialFields: CredentialFieldDef[];
+  defaultModelPlaceholder: string;
+}
+
+export interface Credential {
+  name: string;
+  displayName: string;
+  provider: string;
+  info: Record<string, unknown>;
+  values: Record<string, unknown>;
+  source: string;
+  raw: Record<string, unknown>;
+}
+
+export interface PassThroughEndpoint {
+  id: string;
+  path: string;
+  target: string;
+  methods: string[];
+  headers: Record<string, unknown>;
+  defaultQueryParams: Record<string, unknown>;
+  includeSubpath: boolean;
+  costPerRequest: number;
+  timeout: number | null;
+  auth: boolean;
+  displayName: string;
+  raw: Record<string, unknown>;
+}
+
+export interface HealthCheck {
+  modelName: string;
+  modelId: string | null;
+  status: string;
+  healthyCount: number;
+  unhealthyCount: number;
+  errorMessage: string | null;
+  responseTimeMs: number | null;
+  checkedAt: string;
+  details: unknown;
+}
+
+export interface DeploymentWarning {
+  id: string;
+  severity: string;
+  ignored: boolean;
+  ignoredUntil: string;
+  raw: Record<string, unknown>;
+}
+
+export interface RouterField {
+  fieldName: string;
+  fieldType: string;
+  fieldValue: unknown;
+  fieldDefault: unknown;
+  fieldDescription: string;
+  uiFieldName: string;
+  options: string[] | null;
+}
+
+export interface DailyPoint {
+  date: string;
+  requests: number;
+  successful: number;
+  failed: number;
+  spend: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  p50: number;
+  p99: number;
+}
+
+export interface DashboardData {
+  logs: RequestLog[];
+  models: ModelInfo[];
+  deployments: ModelDeployment[];
+  keys: ApiKey[];
+  teams: Team[];
+  users: User[];
+  budgets: Budget[];
+  credentials: Credential[];
+  providerFields: ProviderFieldDef[];
+  passThroughEndpoints: PassThroughEndpoint[];
+  healthChecks: HealthCheck[];
+  deploymentWarnings: DeploymentWarning[];
+  routerSettings: RouterField[];
+  modelDeprecations?: Record<string, unknown>;
+  daily?: DailyPoint[];
+  dailyByModel?: Record<string, DailyPoint[]>;
+  generatedAt: string;
+  source: DataSource;
+  partialErrors: string[];
+  logTotal?: number;
+  keyTotal?: number;
+  health?: { status: string; db?: string };
+}
+
+export interface ConnectionConfig {
+  baseUrl: string;
+  apiKey: string;
+  rememberKey: boolean;
+}
+
+export interface ToastMessage {
+  id: number;
+  title: string;
+  description?: string;
+  tone?: 'default' | 'success' | 'error';
+}

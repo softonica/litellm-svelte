@@ -1,0 +1,199 @@
+/* ==========================================================================
+   THEME CONFIG — ubah nilai di :root untuk mengganti seluruh tampilan.
+   File ini satu-satunya tempat untuk font, ukuran font, dan warna.
+
+   Palette aktif (sesuai referensi):
+   #0B0C10  background / darkest
+   #1F2833  panel / surface
+   #C5C6C7  text / light neutral
+   #66FCF1  primary accent (cyan)
+   #45A29E  secondary accent (teal)
+   ========================================================================== */
+
+@theme {
+  /* Typography → utilities: font-sans, text-px8 ... text-px21 */
+  --font-sans: var(--font-app);
+  --text-px7: var(--fs-7);
+  --text-px8: var(--fs-8);
+  --text-px9: var(--fs-9);
+  --text-px10: var(--fs-10);
+  --text-px105: var(--fs-105);
+  --text-px11: var(--fs-11);
+  --text-px12: var(--fs-12);
+  --text-px13: var(--fs-13);
+  --text-px14: var(--fs-14);
+  --text-px15: var(--fs-15);
+  --text-px16: var(--fs-16);
+  --text-px17: var(--fs-17);
+  --text-px19: var(--fs-19);
+  --text-px21: var(--fs-21);
+
+  /* Neutral scale → zinc-* utilities */
+  --color-zinc-50: var(--neutral-50);
+  --color-zinc-100: var(--neutral-100);
+  --color-zinc-200: var(--neutral-200);
+  --color-zinc-300: var(--neutral-300);
+  --color-zinc-400: var(--neutral-400);
+  --color-zinc-500: var(--neutral-500);
+  --color-zinc-600: var(--neutral-600);
+  --color-zinc-700: var(--neutral-700);
+  --color-zinc-800: var(--neutral-800);
+  --color-zinc-900: var(--neutral-900);
+  --color-zinc-950: var(--neutral-950);
+
+  /* Accent / brand → violet-* utilities */
+  --color-violet-300: var(--accent-300);
+  --color-violet-400: var(--accent-400);
+  --color-violet-500: var(--accent-500);
+  --color-violet-600: var(--accent-600);
+
+  /* Status → emerald-*, red-*, amber-*, cyan-*, blue-*, orange-*, rose-* */
+  --color-emerald-200: var(--success-200);
+  --color-emerald-300: var(--success-300);
+  --color-emerald-400: var(--success-400);
+  --color-emerald-500: var(--success-500);
+  --color-red-200: var(--danger-200);
+  --color-red-300: var(--danger-300);
+  --color-red-400: var(--danger-400);
+  --color-amber-200: var(--warn-200);
+  --color-amber-300: var(--warn-300);
+  --color-amber-400: var(--warn-400);
+  --color-cyan-300: var(--info-300);
+  --color-cyan-400: var(--info-400);
+  --color-cyan-500: var(--info-500);
+  --color-cyan-600: var(--info-600);
+  --color-blue-300: var(--info-300);
+  --color-blue-400: var(--info-400);
+  --color-orange-300: var(--warn-300);
+  --color-orange-400: var(--warn-400);
+  --color-rose-300: var(--danger-300);
+  --color-rose-400: var(--danger-400);
+
+  /* Semantic surfaces → bg-app, bg-panel, bg-sidebar, bg-modal, ... */
+  --color-app: var(--bg);
+  --color-panel: var(--panel);
+  --color-raised: var(--panel-raised);
+  --color-sidebar: var(--sidebar);
+  --color-modal: var(--modal);
+  --color-card: var(--card);
+  --color-tooltip: var(--tooltip);
+  --color-active: var(--active);
+  --color-input: var(--input-bg);
+}
+
+:root {
+  /* ---------------------------------------------------------------------
+     1. FONT FAMILY — ganti di sini
+     --------------------------------------------------------------------- */
+  --font-app: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* ---------------------------------------------------------------------
+     2. FONT SIZE SCALE — dipakai oleh text-px8, text-px10, dst.
+     --------------------------------------------------------------------- */
+  --fs-7: 9px;
+  --fs-8: 10px;
+  --fs-9: 11px;
+  --fs-10: 12px;
+  --fs-105: 12.5px;
+  --fs-11: 13px;
+  --fs-12: 14px;
+  --fs-13: 15px;
+  --fs-14: 16px;
+  --fs-15: 17px;
+  --fs-16: 18px;
+  --fs-17: 19px;
+  --fs-19: 21px;
+  --fs-21: 23px;
+
+  /* ---------------------------------------------------------------------
+     3. SURFACES — palette #0B0C10 / #1F2833 / #C5C6C7
+     --------------------------------------------------------------------- */
+  --bg: #0b0c10;
+  --panel: #1f2833;
+  --panel-raised: #26313d;
+  --panel-hover: #2a3745;
+  --sidebar: #0d1016;
+  --modal: #141b24;
+  --card: #1f2833;
+  --input-bg: #11161d;
+  --tooltip: #26313d;
+  --active: #2a3745;
+  --elevated: #12171f;
+  --overlay: #1f2833;
+  --line: rgba(197, 198, 199, 0.12);
+  --line-strong: rgba(197, 198, 199, 0.22);
+
+  /* ---------------------------------------------------------------------
+     4. BRAND & STATUS COLORS — palette #66FCF1 / #45A29E
+     --------------------------------------------------------------------- */
+  --purple: #66fcf1;
+  --purple-light: #8ffdf6;
+  --green: #66fcf1;
+  --red: #c5c6c7;
+  --amber: #45a29e;
+  --cyan: #66fcf1;
+
+  /* Accent scale */
+  --accent-300: #a6fdf8;
+  --accent-400: #66fcf1;
+  --accent-500: #45a29e;
+  --accent-600: #357f7c;
+
+  /* Success scale */
+  --success-200: #c9fefb;
+  --success-300: #9afdf7;
+  --success-400: #66fcf1;
+  --success-500: #45a29e;
+
+  /* Danger scale */
+  --danger-200: #e4e5e6;
+  --danger-300: #c5c6c7;
+  --danger-400: #a8aaac;
+
+  /* Warning scale */
+  --warn-200: #c5c6c7;
+  --warn-300: #9edbd7;
+  --warn-400: #45a29e;
+
+  /* Info scale */
+  --info-300: #9afdf7;
+  --info-400: #66fcf1;
+  --info-500: #45a29e;
+  --info-600: #357f7c;
+
+  /* Neutral scale */
+  --neutral-50: #f6f7f8;
+  --neutral-100: #eceef0;
+  --neutral-200: #e0e2e4;
+  --neutral-300: #d4d6d8;
+  --neutral-400: #b8bdc2;
+  --neutral-500: #9ea5ac;
+  --neutral-600: #8b939c;
+  --neutral-700: #7f8892;
+  --neutral-800: #2b3744;
+  --neutral-900: #1f2833;
+  --neutral-950: #0b0c10;
+
+  /* ---------------------------------------------------------------------
+     5. CHARTS
+     --------------------------------------------------------------------- */
+  --chart-primary: #66fcf1;
+  --chart-primary-hover: #a6fdf8;
+  --chart-muted: #45a29e;
+  --chart-failed: #f87171;
+  --chart-latency: #45a29e;
+  --chart-latency-hover: #66fcf1;
+  --chart-spark: #66fcf1;
+  --chart-grid: rgba(197, 198, 199, 0.09);
+  --chart-axis: #9ea5ac;
+  --chart-label: #b8bdc2;
+  --chart-track: #2b3744;
+
+  /* Block-chart gradients */
+  --chart-volume-low: #2f7f7c;
+  --chart-volume-high: #66fcf1;
+  --chart-volume-prev: #45a29e;
+  --chart-latency-low: #66fcf1;
+  --chart-latency-mid: #fbbf24;
+  --chart-latency-high: #f87171;
+}
