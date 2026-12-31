@@ -1,5 +1,5 @@
 export type PageKey = 'overview' | 'logs' | 'models' | 'keys' | 'teams' | 'users' | 'budgets' | 'playground' | 'console';
-export type RangeKey = '24h' | '7d' | '30d';
+export type RangeKey = '12h' | '24h' | '7d' | '30d';
 export type DataSource = 'live';
 
 export interface RequestLog {

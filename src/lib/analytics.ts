@@ -1,12 +1,40 @@
-import type { ApiKey, DailyPoint, ModelInfo, RangeKey, RequestLog } from '../types';
+import type { ApiKey, DailyPoint, ModelInfo, PageKey, RangeKey, RequestLog } from '../types';
 import { isoDate, percentile } from './format';
 
+const RANGE_VALUES: RangeKey[] = ['12h', '24h', '7d', '30d'];
+
+export function rangeHours(range: RangeKey): number {
+  return range === '12h' ? 12 : range === '24h' ? 24 : range === '7d' ? 168 : 720;
+}
+
+export function rangeWindowMs(range: RangeKey): number {
+  return rangeHours(range) * 3600000;
+}
+
 export function rangeDays(range: RangeKey): number {
-  return range === '24h' ? 1 : range === '7d' ? 7 : 30;
+  return range === '7d' ? 7 : range === '30d' ? 30 : 1;
+}
+
+function sqlUtc(date: Date): string {
+  return date.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+export function logsQueryWindow(range: RangeKey, now = Date.now()): { start: string; end: string } {
+  const span = rangeWindowMs(range) * 2;
+  return { start: sqlUtc(new Date(now - span)), end: sqlUtc(new Date(now)) };
+}
+
+export function resolveInitialRange(saved: unknown, migrated: boolean): RangeKey {
+  if (!migrated) return '12h';
+  return typeof saved === 'string' && RANGE_VALUES.includes(saved as RangeKey) ? (saved as RangeKey) : '12h';
+}
+
+export function needsRangeLogs(page: PageKey, range: RangeKey, project: string): boolean {
+  return page !== 'overview' || range === '12h' || range === '24h' || project !== 'all';
 }
 
 export function rangeStart(range: RangeKey, now = Date.now()): number {
-  return range === '24h' ? now - 86400000 : now - rangeDays(range) * 86400000;
+  return now - rangeWindowMs(range);
 }
 
 export function filterByPeriod(logs: RequestLog[], range: RangeKey, previous = false): RequestLog[] {
@@ -14,9 +42,10 @@ export function filterByPeriod(logs: RequestLog[], range: RangeKey, previous = f
   const days = rangeDays(range);
   let start: number;
   let end: number;
-  if (range === '24h') {
-    end = previous ? now - 86400000 : now;
-    start = end - 86400000;
+  if (range === '12h' || range === '24h') {
+    const span = rangeWindowMs(range);
+    end = previous ? now - span : now;
+    start = end - span;
   } else {
     const today = new Date(now);
     today.setUTCHours(0, 0, 0, 0);
@@ -81,11 +110,11 @@ export function dailyFromLogs(logs: RequestLog[], days: number, endTime = Date.n
   return points;
 }
 
-export function hourlyFromLogs(logs: RequestLog[], endTime = Date.now()): DailyPoint[] {
+export function hourlyFromLogs(logs: RequestLog[], endTime = Date.now(), hours = 24): DailyPoint[] {
   const end = new Date(endTime);
   end.setUTCMinutes(0, 0, 0);
   const points: DailyPoint[] = [];
-  for (let offset = 23; offset >= 0; offset -= 1) {
+  for (let offset = hours - 1; offset >= 0; offset -= 1) {
     const bucket = new Date(end.getTime() - offset * 3600000);
     const next = bucket.getTime() + 3600000;
     const rows = logs.filter((log) => {
