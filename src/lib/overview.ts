@@ -151,9 +151,9 @@ export function chartDateKind(dates: readonly string[]): ChartDateKind {
   return dates.every((date) => date.slice(0, 10) === firstDay) ? "hourly" : "multi-day";
 }
 
-export function chartTickIndexes(count: number): number[] {
+export function chartTickIndexes(count: number, maxTicks = 5): number[] {
   if (count <= 1) return [0];
-  if (count >= 16) {
+  if (maxTicks >= 4 && count >= 16) {
     return [...new Set([
       0,
       Math.round((count - 1) / 4),
@@ -162,7 +162,7 @@ export function chartTickIndexes(count: number): number[] {
       count - 1,
     ])];
   }
-  if (count >= 3) return [...new Set([0, Math.floor((count - 1) / 2), count - 1])];
+  if (count >= 3) return [...new Set([0, Math.round((count - 1) / 2), count - 1])];
   return [0, count - 1];
 }
 
@@ -226,6 +226,13 @@ export function topModelsByRequests(input: {
     });
   }
   return result;
+}
+
+export function sortTopModelRows(rows: readonly TopModelRow[]): TopModelRow[] {
+  return [...rows].sort((a, b) =>
+    Number(a.isOther) - Number(b.isOther)
+    || b.requests - a.requests
+    || a.name.localeCompare(b.name));
 }
 
 export type UsageViewState = "loading" | "error" | "empty" | "ready";

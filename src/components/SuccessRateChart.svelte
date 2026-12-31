@@ -96,7 +96,7 @@
       value: 100 - (step * span) / 2,
     }));
     const dateKind = chartDateKind(current.map((point) => point.date));
-    const tickIndexes = chartTickIndexes(current.length);
+    const tickIndexes = chartTickIndexes(current.length, dateKind === "multi-day" ? 3 : 5);
     return { current, dateKind, points, paths, ticks, tickIndexes, slot, hasData: present.length > 0 };
   });
 

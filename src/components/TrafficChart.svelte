@@ -81,7 +81,7 @@
     });
     const labels = [0, 1, 2, 3, 4].map((step) => Math.round(yMax * (1 - step / 4)));
     const dateKind = chartDateKind(current.map((point) => point.date));
-    const tickIndexes = chartTickIndexes(current.length);
+    const tickIndexes = chartTickIndexes(current.length, dateKind === "multi-day" && width < 560 ? 3 : 5);
     return { current, dateKind, slot, cellW, cellH, gap, cellR, bars, labels, tickIndexes };
   });
 

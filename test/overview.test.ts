@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { DailyAggregate, DailyMetrics } from "../src/types.ts";
-import { bucketSpecForRange, bucketsToDailyPoints, chartDateKind, chartTickIndexes, hasLogsFilters, logsPanelState, logsQueryKey, maskKeyId, overviewUsageState, resolveLogsPage, resolveOverviewSeries, toDailyPoints, topModelsByRequests } from "../src/lib/overview.ts";
+import { bucketSpecForRange, bucketsToDailyPoints, chartDateKind, chartTickIndexes, hasLogsFilters, logsPanelState, logsQueryKey, maskKeyId, overviewUsageState, resolveLogsPage, resolveOverviewSeries, sortTopModelRows, toDailyPoints, topModelsByRequests } from "../src/lib/overview.ts";
 
 test("maskKeyId keeps short ids and masks long hashes", () => {
   assert.equal(maskKeyId("short-key"), "short-key");
@@ -150,6 +150,7 @@ test("chartDateKind distinguishes daily, same-day hourly, and multi-day points",
 test("chartTickIndexes spreads ticks across long series", () => {
   assert.deepEqual(chartTickIndexes(32), [0, 8, 16, 23, 31]);
   assert.deepEqual(chartTickIndexes(24), [0, 6, 12, 17, 23]);
+  assert.deepEqual(chartTickIndexes(32, 3), [0, 16, 31]);
   assert.deepEqual(chartTickIndexes(3), [0, 1, 2]);
   assert.deepEqual(chartTickIndexes(2), [0, 1]);
   assert.deepEqual(chartTickIndexes(1), [0]);
@@ -179,6 +180,15 @@ test("topModelsByRequests sorts ties by name and omits Other when within limit",
   const all = topModelsByRequests({ daily, model: "all", totals: metrics(11, 11, 0) });
   assert.deepEqual(all.map((row) => row.name), ["alpha", "beta", "gamma"]);
   assert.equal(all.some((row) => row.isOther), false);
+});
+
+test("sortTopModelRows keeps Other last while sorting models by requests", () => {
+  const rows = [
+    { name: "m6", requests: 4, successful: 4, failed: 0, share: 8.9, isOther: false },
+    { name: "Other", requests: 5, successful: 5, failed: 0, share: 11.1, isOther: true },
+    { name: "m2", requests: 8, successful: 8, failed: 0, share: 17.8, isOther: false },
+  ];
+  assert.deepEqual(sortTopModelRows(rows).map((row) => row.name), ["m2", "m6", "Other"]);
 });
 
 test("topModelsByRequests returns single filtered row or empty result", () => {

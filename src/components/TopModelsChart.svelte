@@ -1,15 +1,13 @@
 <script lang="ts">
   import { compactNumber } from "../lib/format";
-  import type { TopModelRow } from "../lib/overview";
+  import { sortTopModelRows, type TopModelRow } from "../lib/overview";
 
   let { rows, onSelectModel }: {
     rows: TopModelRow[];
     onSelectModel?: (name: string) => void;
   } = $props();
 
-  const sortedRows = $derived(
-    [...rows].sort((a, b) => b.requests - a.requests || a.name.localeCompare(b.name)),
-  );
+  const sortedRows = $derived(sortTopModelRows(rows));
   const maxRequests = $derived(Math.max(1, ...sortedRows.map((row) => row.requests)));
   const shareWidth = (row: TopModelRow) => (row.requests > 0 ? (row.requests / maxRequests) * 100 : 0);
   const successWidth = (row: TopModelRow) => (row.requests > 0 ? (row.successful / row.requests) * 100 : 0);
