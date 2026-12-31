@@ -1,4 +1,4 @@
-import type { ApiKey, DailyPoint, ModelInfo, RangeKey, RequestLog } from '../types';
+import type { ApiKey, DailyAggregate, DailyBreakdown, DailyMetrics, DailyPoint, DailyTotals, ModelInfo, RangeKey, RequestLog } from '../types';
 import { isoDate, percentile } from './format';
 
 export function rangeHours(range: RangeKey): number {
@@ -184,4 +184,88 @@ export function keyStatistics(keys: ApiKey[], logs: RequestLog[], deriveSpend = 
       lastUsed: last?.timestamp || key.lastUsed,
     };
   });
+}
+
+export function emptyDailyTotals(): DailyTotals {
+  return {
+    spend: 0,
+    requests: 0,
+    successful: 0,
+    failed: 0,
+    tokens: 0,
+    promptTokens: 0,
+    completionTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
+    responseTimeMs: 0,
+    timedRequests: 0,
+  };
+}
+
+export function addDailyMetrics(a: DailyMetrics, b: DailyMetrics): DailyMetrics {
+  return {
+    spend: a.spend + b.spend,
+    requests: a.requests + b.requests,
+    successful: a.successful + b.successful,
+    failed: a.failed + b.failed,
+    tokens: a.tokens + b.tokens,
+    promptTokens: a.promptTokens + b.promptTokens,
+    completionTokens: a.completionTokens + b.completionTokens,
+    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+    cacheCreationTokens: a.cacheCreationTokens + b.cacheCreationTokens,
+    responseTimeMs: a.responseTimeMs + b.responseTimeMs,
+    timedRequests: a.timedRequests + b.timedRequests,
+  };
+}
+
+export function summarizeDailyMetrics(points: readonly { metrics: DailyMetrics }[]): DailyTotals {
+  return points.reduce((total, point) => addDailyMetrics(total, point.metrics), emptyDailyTotals());
+}
+
+export function filterDailyRange<T extends { date: string }>(points: readonly T[], range: RangeKey, now = Date.now()): T[] {
+  const endKey = isoDate(new Date(now));
+  const daysBack = range === '12h' || range === '24h' ? 0 : rangeDays(range);
+  const startKey = isoDate(new Date(now - daysBack * 86400000));
+  return points
+    .filter((point) => point.date >= startKey && point.date <= endKey)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export interface BreakdownRow {
+  name: string;
+  metrics: DailyMetrics;
+  keyAlias?: string;
+  keyExists?: boolean;
+}
+
+export function rollupBreakdown(daily: readonly DailyAggregate[], dimension: keyof DailyBreakdown): BreakdownRow[] {
+  const rows = new Map<string, BreakdownRow>();
+  daily.forEach((day) => {
+    Object.entries(day.breakdown[dimension]).forEach(([name, entry]) => {
+      const existing = rows.get(name);
+      if (existing) {
+        existing.metrics = addDailyMetrics(existing.metrics, entry.metrics);
+        if (entry.keyAlias !== undefined) existing.keyAlias = entry.keyAlias;
+        if (entry.keyExists !== undefined) existing.keyExists = entry.keyExists;
+        return;
+      }
+      rows.set(name, {
+        name,
+        metrics: { ...entry.metrics },
+        ...(entry.keyAlias !== undefined ? { keyAlias: entry.keyAlias } : {}),
+        ...(entry.keyExists !== undefined ? { keyExists: entry.keyExists } : {}),
+      });
+    });
+  });
+  return [...rows.values()].sort((a, b) =>
+    b.metrics.spend - a.metrics.spend
+    || b.metrics.tokens - a.metrics.tokens
+    || b.metrics.requests - a.metrics.requests
+    || a.name.localeCompare(b.name));
+}
+
+export type UsageMetric = 'spend' | 'tokens' | 'requests';
+
+export function metricValue(metrics: DailyMetrics, metric: UsageMetric): number {
+  return metrics[metric];
 }

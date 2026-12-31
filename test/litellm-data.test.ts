@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchLogsPage, fetchRecentLogs, loadCoreData } from "../src/lib/litellm.ts";
+import { fetchLogsPage, fetchRecentLogs, loadCoreData, normalizeDailyActivity } from "../src/lib/litellm.ts";
 
 (globalThis as any).window = {
   setTimeout: globalThis.setTimeout.bind(globalThis),
@@ -107,4 +107,63 @@ test("fetchRecentLogs requests one 50-row page", async () => {
   assert.equal(logs.length, 1);
   assert.match(called, /page=1/);
   assert.match(called, /page_size=50/);
+});
+
+test("normalizeDailyActivity keeps only returned dates and parses totals and breakdown", () => {
+  const payload = {
+    results: [
+      {
+        date: "2026-12-31",
+        metrics: {
+          spend: 2, api_requests: 4, successful_requests: 3, failed_requests: 1,
+          total_tokens: 100, prompt_tokens: 70, completion_tokens: 30,
+          cache_read_input_tokens: 20, cache_creation_input_tokens: 5,
+          total_response_time_ms: 400, timed_requests: 3,
+        },
+        breakdown: {
+          model_groups: {
+            "gpt-x": { metrics: { spend: 2, api_requests: 4, successful_requests: 3, failed_requests: 1, total_tokens: 100, total_response_time_ms: 400, timed_requests: 3 } },
+          },
+          models: {},
+          providers: {
+            openai: { metrics: { spend: 2, api_requests: 4, successful_requests: 3, failed_requests: 1, total_tokens: 100 } },
+          },
+          api_keys: {
+            "hash-123456789": { metrics: { spend: 2, api_requests: 4, total_tokens: 100 }, metadata: { key_alias: "team-key", key_exists: true } },
+          },
+        },
+      },
+      {
+        date: "2026-12-29",
+        metrics: { spend: 1, api_requests: 2, successful_requests: 2, failed_requests: 0, total_tokens: 50 },
+        breakdown: {
+          model_groups: { "gpt-x": { metrics: { spend: 1, api_requests: 2, successful_requests: 2, failed_requests: 0, total_tokens: 50 } } },
+          models: {}, providers: {}, api_keys: {},
+        },
+      },
+    ],
+    metadata: {
+      total_spend: 3, total_api_requests: 6, total_successful_requests: 5, total_failed_requests: 1,
+      total_tokens: 150, total_prompt_tokens: 70, total_completion_tokens: 30,
+      total_cache_read_input_tokens: 20, total_cache_creation_input_tokens: 5,
+      total_response_time_ms: 400, total_timed_requests: 3,
+    },
+  };
+  const result = normalizeDailyActivity(payload);
+  assert.deepEqual(result.daily.map((d) => d.date), ["2026-12-29", "2026-12-31"]);
+  assert.equal(result.totals.spend, 3);
+  assert.equal(result.totals.requests, 6);
+  assert.equal(result.totals.failed, 1);
+  assert.equal(result.daily[1].breakdown.providers.openai.metrics.requests, 4);
+  assert.equal(result.daily[1].breakdown.apiKeys["hash-123456789"].keyAlias, "team-key");
+  assert.deepEqual(result.dailyByModel["gpt-x"].map((d) => d.date), ["2026-12-29", "2026-12-31"]);
+  assert.equal(result.dailyByModel["gpt-x"][1].metrics.spend, 2);
+});
+
+test("normalizeDailyActivity returns empty structures for empty results", () => {
+  const result = normalizeDailyActivity({ results: [] });
+  assert.deepEqual(result.daily, []);
+  assert.deepEqual(result.dailyByModel, {});
+  assert.equal(result.totals.requests, 0);
+  assert.equal(result.totals.spend, 0);
 });

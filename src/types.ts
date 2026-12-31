@@ -217,6 +217,46 @@ export interface DailyPoint {
   p99: number;
 }
 
+export interface DailyMetrics {
+  spend: number;
+  requests: number;
+  successful: number;
+  failed: number;
+  tokens: number;
+  promptTokens: number;
+  completionTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  responseTimeMs: number;
+  timedRequests: number;
+}
+
+export interface DailyBreakdownEntry {
+  metrics: DailyMetrics;
+  keyAlias?: string;
+  keyExists?: boolean;
+}
+
+export interface DailyBreakdown {
+  models: Record<string, DailyBreakdownEntry>;
+  modelGroups: Record<string, DailyBreakdownEntry>;
+  providers: Record<string, DailyBreakdownEntry>;
+  apiKeys: Record<string, DailyBreakdownEntry>;
+}
+
+export interface DailyAggregate {
+  date: string;
+  metrics: DailyMetrics;
+  breakdown: DailyBreakdown;
+}
+
+export interface DailySeriesPoint {
+  date: string;
+  metrics: DailyMetrics;
+}
+
+export type DailyTotals = DailyMetrics;
+
 export interface DashboardData {
   logs: RequestLog[];
   models: ModelInfo[];

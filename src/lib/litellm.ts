@@ -1,5 +1,5 @@
-import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyPoint, DashboardData, DeploymentWarning, HealthCheck, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, User } from '../types';
-import { dailyFromLogs, rangeWindowMs } from './analytics';
+import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyAggregate, DailyBreakdownEntry, DailyMetrics, DailyPoint, DailySeriesPoint, DailyTotals, DashboardData, DeploymentWarning, HealthCheck, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, User } from '../types';
+import { dailyFromLogs, emptyDailyTotals, rangeWindowMs } from './analytics';
 import { isoDate } from './format';
 
 type JsonRecord = Record<string, unknown>;
@@ -424,6 +424,98 @@ function normalizeDaily(payload: unknown, logs: RequestLog[]): { daily: DailyPoi
   }
 
   return { daily, dailyByModel };
+}
+
+function dailyMetricsFromApi(value: unknown): DailyMetrics {
+  const metrics = asRecord(value);
+  const requests = asNumber(metrics.api_requests);
+  const failed = asNumber(metrics.failed_requests);
+  return {
+    ...emptyDailyTotals(),
+    spend: asNumber(metrics.spend),
+    requests,
+    successful: metrics.successful_requests === undefined ? Math.max(0, requests - failed) : asNumber(metrics.successful_requests),
+    failed,
+    tokens: asNumber(metrics.total_tokens),
+    promptTokens: asNumber(metrics.prompt_tokens),
+    completionTokens: asNumber(metrics.completion_tokens),
+    cacheReadTokens: asNumber(metrics.cache_read_input_tokens),
+    cacheCreationTokens: asNumber(metrics.cache_creation_input_tokens),
+    responseTimeMs: asNumber(metrics.total_response_time_ms),
+    timedRequests: asNumber(metrics.timed_requests),
+  };
+}
+
+function dailyTotalsFromMetadata(value: unknown): DailyTotals {
+  const metadata = asRecord(value);
+  return {
+    spend: asNumber(metadata.total_spend),
+    requests: asNumber(metadata.total_api_requests),
+    successful: asNumber(metadata.total_successful_requests),
+    failed: asNumber(metadata.total_failed_requests),
+    tokens: asNumber(metadata.total_tokens),
+    promptTokens: asNumber(metadata.total_prompt_tokens),
+    completionTokens: asNumber(metadata.total_completion_tokens),
+    cacheReadTokens: asNumber(metadata.total_cache_read_input_tokens),
+    cacheCreationTokens: asNumber(metadata.total_cache_creation_input_tokens),
+    responseTimeMs: asNumber(metadata.total_response_time_ms),
+    timedRequests: asNumber(metadata.total_timed_requests),
+  };
+}
+
+function dailyBreakdownEntryFromApi(value: unknown): DailyBreakdownEntry {
+  const entry = asRecord(value);
+  const metadata = asRecord(entry.metadata);
+  const keyAlias = asString(metadata.key_alias) || undefined;
+  const keyExists = typeof metadata.key_exists === 'boolean' ? metadata.key_exists : undefined;
+  return {
+    metrics: dailyMetricsFromApi(entry.metrics),
+    ...(keyAlias !== undefined ? { keyAlias } : {}),
+    ...(keyExists !== undefined ? { keyExists } : {}),
+  };
+}
+
+function dailyBreakdownMapFromApi(value: unknown): Record<string, DailyBreakdownEntry> {
+  const map: Record<string, DailyBreakdownEntry> = {};
+  Object.entries(asRecord(value)).forEach(([name, entry]) => {
+    map[name] = dailyBreakdownEntryFromApi(entry);
+  });
+  return map;
+}
+
+export function normalizeDailyActivity(payload: unknown): {
+  daily: DailyAggregate[];
+  totals: DailyTotals;
+  dailyByModel: Record<string, DailySeriesPoint[]>;
+} {
+  const body = asRecord(payload);
+  const rows = Array.isArray(payload) ? payload : Array.isArray(body.results) ? body.results : [];
+  const byDate = new Map<string, DailyAggregate>();
+  rows.forEach((value) => {
+    const row = asRecord(value);
+    const date = asString(row.date).slice(0, 10);
+    if (!date) return;
+    const breakdown = asRecord(row.breakdown);
+    byDate.set(date, {
+      date,
+      metrics: dailyMetricsFromApi(row.metrics),
+      breakdown: {
+        models: dailyBreakdownMapFromApi(breakdown.models),
+        modelGroups: dailyBreakdownMapFromApi(breakdown.model_groups),
+        providers: dailyBreakdownMapFromApi(breakdown.providers),
+        apiKeys: dailyBreakdownMapFromApi(breakdown.api_keys),
+      },
+    });
+  });
+  const daily = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const dailyByModel: Record<string, DailySeriesPoint[]> = {};
+  daily.forEach((day) => {
+    Object.entries(day.breakdown.modelGroups).forEach(([model, entry]) => {
+      if (!dailyByModel[model]) dailyByModel[model] = [];
+      dailyByModel[model].push({ date: day.date, metrics: entry.metrics });
+    });
+  });
+  return { daily, totals: dailyTotalsFromMetadata(body.metadata), dailyByModel };
 }
 
 export async function testConnection(config: ConnectionConfig): Promise<{ status: string; db?: string }> {
