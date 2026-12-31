@@ -30,3 +30,7 @@ yarn-error.log*
 # Local agent instructions (keep out of the frontend repo)
 agent.md
 AGENTS.md
+
+# Python cache
+__pycache__/
+*.pyc
