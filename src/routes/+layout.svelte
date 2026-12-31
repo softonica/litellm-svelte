@@ -19,7 +19,9 @@
   import ConnectionModal from "../components/ConnectionModal.svelte";
   import ConnectScreen from "../components/ConnectScreen.svelte";
   import CommandPalette from "../components/CommandPalette.svelte";
+  import PwaStatus from "../components/PwaStatus.svelte";
   import Toasts from "../components/Toasts.svelte";
+  import { initPwa } from "../lib/pwa.svelte";
 
   let { children } = $props();
 
@@ -41,6 +43,8 @@
     app.logStatusPreset = "error";
     navigate("logs");
   };
+
+  onMount(() => initPwa());
 
   onMount(() => {
     const onCommand = () => (app.commandOpen = true);
@@ -123,7 +127,7 @@
         </div>
       {/if}
       <main>{@render children()}</main>
-      <footer class="mx-auto flex max-w-[1500px] flex-col gap-1 px-5 pb-5 pt-2 text-px8 text-zinc-700 sm:flex-row sm:items-center sm:justify-between">
+      <footer class="mx-auto flex max-w-[1500px] flex-col gap-1 px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-2 text-px8 text-zinc-700 sm:flex-row sm:items-center sm:justify-between">
         <span>LiteLLM gateway console · {app.connectionConfig.baseUrl}</span>
         <span>Updated {new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit" }).format(new Date(app.data.generatedAt))} · {app.data.logs.length.toLocaleString()} request rows loaded</span>
       </footer>
@@ -156,3 +160,4 @@
     <Toasts items={app.toasts} dismiss={dismissToast} />
   </div>
 {/if}
+<PwaStatus />
