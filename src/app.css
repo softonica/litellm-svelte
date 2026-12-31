@@ -68,6 +68,10 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   .input:focus, .select:focus, .textarea:focus { outline: none; border-color: rgba(102,252,241,.65); box-shadow: 0 0 0 3px rgba(102,252,241,.08); }
   .select { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--neutral-400) 50%), linear-gradient(135deg, var(--neutral-400) 50%, transparent 50%); background-position: calc(100% - 14px) center, calc(100% - 10px) center; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat; }
   .field-label { display: block; color: var(--muted); font-size: var(--fs-11); margin-bottom: 6px; }
+  .filter-label { display: block; margin-bottom: 6px; color: var(--neutral-500); font-size: var(--fs-9); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .filter-panel summary { list-style: none; }
+  .filter-panel summary::-webkit-details-marker { display: none; }
 
   .nav-item {
     position: relative; display: flex; align-items: center; gap: 9px; width: 100%; height: 31px;
