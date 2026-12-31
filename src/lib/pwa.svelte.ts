@@ -1,3 +1,5 @@
+import { dev } from "$app/env";
+
 class PwaStore {
   offline = $state(false);
   updateReady = $state(false);
@@ -7,45 +9,75 @@ class PwaStore {
 export const pwa = new PwaStore();
 
 let reloadOnControllerChange = false;
+let lastUpdateCheck = 0;
+
+export async function checkForPwaUpdate(): Promise<void> {
+  if (typeof window === "undefined" || dev || !("serviceWorker" in navigator)) return;
+  const now = Date.now();
+  if (now - lastUpdateCheck < 60_000) return;
+  lastUpdateCheck = now;
+  try {
+    const registration = pwa.registration ?? (await navigator.serviceWorker.getRegistration());
+    if (registration) await registration.update();
+  } catch { /* offline or registration unavailable */ }
+}
 
 export function initPwa(): () => void {
   if (typeof window === "undefined") return () => {};
 
   pwa.offline = !navigator.onLine;
+  const controller = new AbortController();
+  const { signal } = controller;
+
   const onOnline = () => { pwa.offline = false; };
   const onOffline = () => { pwa.offline = true; };
-  window.addEventListener("online", onOnline);
-  window.addEventListener("offline", onOffline);
+  window.addEventListener("online", onOnline, { signal });
+  window.addEventListener("offline", onOffline, { signal });
 
-  const onControllerChange = () => {
-    if (reloadOnControllerChange) location.reload();
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") void checkForPwaUpdate();
   };
+  const onFocus = () => { void checkForPwaUpdate(); };
+  document.addEventListener("visibilitychange", onVisibility, { signal });
+  window.addEventListener("focus", onFocus, { signal });
 
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+  if (!dev && "serviceWorker" in navigator) {
+    const onControllerChange = () => {
+      if (!reloadOnControllerChange) return;
+      reloadOnControllerChange = false;
+      location.reload();
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange, { signal });
+
+    const watchWorker = (worker: ServiceWorker | null) => {
+      if (!worker) return;
+      const onState = () => {
+        if (worker.state === "installed" && navigator.serviceWorker.controller) pwa.updateReady = true;
+      };
+      worker.addEventListener("statechange", onState, { signal });
+      onState();
+    };
+
+    let disposed = false;
+    signal.addEventListener("abort", () => { disposed = true; });
     navigator.serviceWorker.ready.then((registration) => {
+      if (disposed) return;
       pwa.registration = registration;
       if (registration.waiting && navigator.serviceWorker.controller) pwa.updateReady = true;
+      watchWorker(registration.installing);
       registration.addEventListener("updatefound", () => {
-        const worker = registration.installing;
-        if (!worker) return;
-        worker.addEventListener("statechange", () => {
-          if (worker.state === "installed" && navigator.serviceWorker.controller) pwa.updateReady = true;
-        });
-      });
+        watchWorker(registration.installing);
+      }, { signal });
     }).catch(() => undefined);
   }
 
-  return () => {
-    window.removeEventListener("online", onOnline);
-    window.removeEventListener("offline", onOffline);
-    if ("serviceWorker" in navigator) navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
-  };
+  return () => controller.abort();
 }
 
 export function applyUpdate(): void {
   const waiting = pwa.registration?.waiting;
   if (!waiting) {
+    reloadOnControllerChange = false;
     location.reload();
     return;
   }

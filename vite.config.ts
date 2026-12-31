@@ -4,12 +4,13 @@ import tailwindcss from "@tailwindcss/vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vite";
 
-export default defineConfig({
+export default defineConfig(async ({ command }) => ({
   plugins: [
     tailwindcss(),
     ...(await sveltekit({
       adapter: adapter({ fallback: "index.html" }),
       preprocess: vitePreprocess(),
+      serviceWorker: { register: command === "build" },
     })),
   ],
-});
+}));

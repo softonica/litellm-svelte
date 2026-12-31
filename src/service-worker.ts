@@ -7,11 +7,12 @@ import { immutable, assets } from "$app/manifest";
 import { resolve } from "$app/paths";
 
 const CACHE = `litellm-shell-${version}`;
+const CONTROL_FILES = new Set(["/_headers", "/_redirects", "/_routes.json"]);
 const resolveAsset = (path: string) => (resolve as unknown as (path: string) => string)(path);
 const ASSETS = [
   ...immutable.map((asset) => resolveAsset(asset.path)),
   ...assets.map((asset) => resolveAsset(asset.path)),
-].filter((path) => path !== "/_headers");
+].filter((path) => !CONTROL_FILES.has(path));
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
@@ -31,7 +32,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   const data = event.data as { type?: string } | null;
-  if (data?.type === "SKIP_WAITING") void self.skipWaiting();
+  if (data?.type === "SKIP_WAITING") event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener("fetch", (event) => {

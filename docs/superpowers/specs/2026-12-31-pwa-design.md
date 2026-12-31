@@ -75,7 +75,7 @@ Chosen: **1**.
 
 The existing `theme-color` and `viewport-fit=cover` stay.
 
-Icons are generated once from the existing `.logo-mark` look: dark `#1f2833` rounded square, `#66fcf1` glyph, shrunk into the maskable safe zone for the maskable variant. Committed files: `favicon.svg`, `icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png`. No icon build step.
+Brand mark: `#2681ff` rounded square with the `#ffff00` five-bar waveform glyph. `favicon.svg` is hand-optimized to ~463 bytes using one rounded background rect and five rounded bar rects. The maskable/Apple variants use a full-bleed `#2681ff` background with the glyph inside the safe zone. The app logo (`.logo-mark`) uses the same `favicon.svg`. Committed files: `favicon.svg`, `icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png`. No icon build step.
 
 ### Service worker
 

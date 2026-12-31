@@ -1,8 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#1f2833"/>
-  <g transform="translate(8 8) scale(2)" fill="none" stroke="#66fcf1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/>
-    <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/>
-    <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="213.3" fill="#2681ff"/>
+  <g fill="#ffff00">
+    <rect x="216" y="408" width="66" height="208" rx="33"/>
+    <rect x="348" y="338" width="64" height="348" rx="32"/>
+    <rect x="480" y="216" width="64" height="592" rx="32"/>
+    <rect x="612" y="338" width="64" height="348" rx="32"/>
+    <rect x="742" y="408" width="66" height="208" rx="33"/>
   </g>
 </svg>

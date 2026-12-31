@@ -53,7 +53,7 @@
 {#snippet content()}
   <div class="flex h-full min-h-0 flex-col overflow-hidden bg-sidebar">
     <div class="flex h-[52px] flex-none items-center gap-2 border-b divider px-4 sm:h-[58px]">
-      <div class="logo-mark"><Boxes size={15} strokeWidth={2.2} /></div>
+      <div class="logo-mark" aria-hidden="true"></div>
       <button class="flex min-w-0 flex-1 items-center gap-1.5 text-left" onclick={() => onNavigate("overview")}>
         <span class="truncate text-px12 font-semibold tracking-tight">LiteLLM</span><ChevronDown size={11} class="subtle" />
       </button>

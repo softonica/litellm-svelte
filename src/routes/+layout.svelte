@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { goto } from "$app/navigation";
+  import { afterNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
   import { AlertTriangle, X } from "@lucide/svelte";
   import "../app.css";
@@ -21,7 +21,7 @@
   import CommandPalette from "../components/CommandPalette.svelte";
   import PwaStatus from "../components/PwaStatus.svelte";
   import Toasts from "../components/Toasts.svelte";
-  import { initPwa } from "../lib/pwa.svelte";
+  import { checkForPwaUpdate, initPwa } from "../lib/pwa.svelte";
 
   let { children } = $props();
 
@@ -44,6 +44,7 @@
     navigate("logs");
   };
 
+  afterNavigate(() => { void checkForPwaUpdate(); });
   onMount(() => initPwa());
 
   onMount(() => {
@@ -160,4 +161,4 @@
     <Toasts items={app.toasts} dismiss={dismissToast} />
   </div>
 {/if}
-<PwaStatus />
+<PwaStatus connected={app.connected} />
