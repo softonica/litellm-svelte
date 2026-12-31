@@ -140,23 +140,42 @@
     }
   };
 
+  const closeConfirm = () => {
+    if (saving) return;
+    confirmOpen = false;
+    pendingPayload = {};
+    pendingNames = [];
+  };
+
   const confirmSave = async () => {
     if (saving) return;
     saving = true;
     error = "";
+    let saved = false;
     try {
       await updateRouterSettings(config, pendingPayload);
+      saved = true;
       onNotify("Router settings saved", "success");
       confirmOpen = false;
-      const list = await getRouterSettings(config);
-      resetFrom(list);
-      onReload().catch(() => undefined);
+      for (const name of pendingNames) original[name] = draft[name] ?? original[name];
+      pendingPayload = {};
+      pendingNames = [];
     } catch (reason) {
       error = reason instanceof Error ? reason.message : "Failed to save router settings";
       onNotify(error, "error");
     } finally {
       saving = false;
     }
+    if (!saved) return;
+    try {
+      const list = await getRouterSettings(config);
+      resetFrom(list);
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Failed to refresh router settings";
+      error = `Saved, but could not refresh router settings: ${message}`;
+      onNotify(error, "error");
+    }
+    onReload().catch(() => undefined);
   };
 
   const resetChanges = () => {
@@ -203,14 +222,14 @@
     </EmptyState>
   {/if}
 
-  <Modal open={confirmOpen} onClose={() => !saving && (confirmOpen = false)} title="Save router settings?" description="POST /config/update dengan hanya field yang berubah." width="max-w-md">
+  <Modal open={confirmOpen} onClose={closeConfirm} title="Save router settings?" description="POST /config/update dengan hanya field yang berubah." width="max-w-md">
     <div class="space-y-3 p-4 sm:p-5">
       <p class="text-px10 leading-relaxed text-zinc-400">Perubahan berlaku global ke router LiteLLM. Field yang akan dikirim:</p>
       <div class="inset-panel flex flex-wrap gap-1.5 p-3">
         {#each pendingNames as name (name)}<code class="rounded bg-white/[.04] px-1.5 py-0.5 font-mono text-px9 text-zinc-300">{name}</code>{/each}
       </div>
       <div class="flex justify-end gap-2">
-        <button class="btn btn-sm" onclick={() => (confirmOpen = false)} disabled={saving}>Cancel</button>
+        <button class="btn btn-sm" onclick={closeConfirm} disabled={saving}>Cancel</button>
         <button class="btn btn-primary btn-sm" onclick={confirmSave} disabled={saving}>{saving ? "Saving…" : "Save router settings"}</button>
       </div>
     </div>

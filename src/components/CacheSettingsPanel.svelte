@@ -45,6 +45,7 @@
     "aws_iam_auth", "aws_iam_user_name", "aws_iam_cache_name", "aws_iam_region", "aws_iam_serverless",
   ];
   const GROUPED_NAMES = new Set([...GROUPS.flatMap((group) => group.names), ...ADVANCED_NAMES]);
+  const URL_OVERRIDDEN = new Set(["host", "port", "db", "username", "password"]);
 
   type DraftValue = string | boolean;
 
@@ -63,7 +64,11 @@
   let confirmFlushOpen = $state(false);
   let pendingPayload = $state<Record<string, unknown>>({});
   let pendingNames = $state<string[]>([]);
+  let urlCleared = $state(false);
 
+  const urlStored = $derived(Boolean(storedSecrets.url));
+  const urlDraft = $derived(String(draft.url ?? "").trim());
+  const urlMode = $derived((urlStored && !urlCleared) || urlDraft !== "");
   const fieldByName = $derived(new Map(fields.map((field) => [field.field_name, field])));
   const groupedFields = $derived(
     GROUPS.map((group) => ({
@@ -103,8 +108,9 @@
     const nextSecrets: Record<string, boolean> = {};
     for (const field of nextFields) {
       const raw = values[field.field_name] ?? field.field_value ?? field.field_default ?? null;
-      if (raw === REDACTED) {
-        nextSecrets[field.field_name] = true;
+      const secretField = SECRET_NAMES.has(field.field_name);
+      if (secretField || raw === REDACTED) {
+        nextSecrets[field.field_name] = raw !== null && raw !== undefined && raw !== "";
         nextDraft[field.field_name] = "";
         nextOriginal[field.field_name] = "";
         continue;
@@ -118,11 +124,12 @@
     storedSecrets = nextSecrets;
     draft = nextDraft;
     original = nextOriginal;
+    urlCleared = false;
     error = "";
     testResult = null;
   };
 
-  const load = async (announce = false) => {
+  const load = async (announce = false, afterSave = false) => {
     loading = true;
     error = "";
     try {
@@ -130,7 +137,8 @@
       resetFrom((raw && typeof raw === "object" ? raw : {}) as CacheSettingsPayload);
       if (announce) onNotify("Cache settings refreshed", "success");
     } catch (reason) {
-      error = reason instanceof Error ? reason.message : "Failed to load cache settings";
+      const message = reason instanceof Error ? reason.message : "Failed to load cache settings";
+      error = afterSave ? `Saved, but could not refresh cache settings: ${message}` : message;
       onNotify(error, "error");
     } finally {
       loading = false;
@@ -158,6 +166,7 @@
   };
 
   const changedFields = $derived(fields.filter(isDirty));
+  const changeCount = $derived(changedFields.length + (urlCleared && !changedFields.some((field) => field.field_name === "url") ? 1 : 0));
 
   const parseField = (field: CacheSettingsField, raw: DraftValue): unknown => {
     const kind = field.field_type.toLowerCase();
@@ -188,11 +197,41 @@
   const collectChanges = () => {
     const payload: Record<string, unknown> = { type: "redis" };
     const names: string[] = [];
-    for (const field of changedFields) {
-      const raw = draft[field.field_name];
-      if (isSecret(field.field_name) && String(raw ?? "") === "") continue;
-      payload[field.field_name] = parseField(field, raw);
-      names.push(field.field_name);
+    const urlModeActive = urlMode;
+    for (const field of fields) {
+      const name = field.field_name;
+      if (name === "redis_type") continue;
+      if (URL_OVERRIDDEN.has(name) && urlModeActive) continue;
+      if (name === "url") {
+        if (urlDraft !== "") {
+          payload.url = urlDraft;
+          names.push("url");
+        } else if (urlCleared) {
+          payload.url = "";
+          names.push("url");
+        }
+        continue;
+      }
+      const dirty = isDirty(field);
+      const raw = draft[name];
+      if (isSecret(name)) {
+        if (dirty && String(raw ?? "") !== "") {
+          payload[name] = String(raw);
+          names.push(name);
+        }
+        continue;
+      }
+      const stored = Object.prototype.hasOwnProperty.call(currentValues, name)
+        && currentValues[name] !== null && currentValues[name] !== undefined && currentValues[name] !== "";
+      if (!dirty && !stored) continue;
+      payload[name] = parseField(field, raw);
+      if (dirty) names.push(name);
+    }
+    const fieldNames = new Set(fields.map((field) => field.field_name));
+    for (const [name, value] of Object.entries(currentValues)) {
+      if (fieldNames.has(name) || name === "type" || name === "redis_type") continue;
+      if (SECRET_NAMES.has(name) || value === REDACTED || value === null || value === undefined || value === "") continue;
+      payload[name] = value;
     }
     return { payload, names };
   };
@@ -230,22 +269,35 @@
     }
   };
 
+  const closeSaveModal = () => {
+    if (saving) return;
+    confirmSaveOpen = false;
+    pendingPayload = {};
+    pendingNames = [];
+  };
+
   const confirmSave = async () => {
     if (saving) return;
     saving = true;
     error = "";
+    let saved = false;
     try {
       await saveCacheSettings(config, pendingPayload);
+      saved = true;
       onNotify("Cache settings saved", "success");
       confirmSaveOpen = false;
-      await load();
-      onReload().catch(() => undefined);
+      for (const name of pendingNames) original[name] = draft[name] ?? original[name];
+      pendingPayload = {};
+      pendingNames = [];
     } catch (reason) {
       error = reason instanceof Error ? reason.message : "Failed to save cache settings";
       onNotify(error, "error");
     } finally {
       saving = false;
     }
+    if (!saved) return;
+    await load(false, true);
+    onReload().catch(() => undefined);
   };
 
   const confirmFlush = async () => {
@@ -266,6 +318,7 @@
 
   const resetChanges = () => {
     draft = { ...original };
+    urlCleared = false;
     error = "";
     testResult = null;
   };
@@ -276,13 +329,13 @@
     <div class="flex items-center gap-1.5">
       <h3 class="text-px11 font-medium">Response cache</h3>
       <InfoTooltip text="GET/POST /cache/settings, POST /cache/settings/test, POST /cache/flushall." />
-      {#if changedFields.length}<span class="badge border-amber-400/15 text-amber-300">{changedFields.length} berubah</span>{/if}
+      {#if changeCount}<span class="badge border-amber-400/15 text-amber-300">{changeCount} berubah</span>{/if}
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <button class="btn btn-sm" onclick={() => load(true)} disabled={loading || saving || testing}><RefreshCw size={11} class={loading ? "animate-spin" : ""} />Reload</button>
-      <button class="btn btn-sm" onclick={resetChanges} disabled={!changedFields.length || saving}><RotateCcw size={11} />Reset</button>
+      <button class="btn btn-sm" onclick={resetChanges} disabled={!changeCount || saving}><RotateCcw size={11} />Reset</button>
       <button class="btn btn-sm" onclick={testConnection} disabled={loading || testing || saving}><Zap size={11} />{testing ? "Testing…" : "Test"}</button>
-      <button class="btn btn-primary btn-sm" onclick={prepareSave} disabled={!changedFields.length || saving || testing}><Save size={11} />Save</button>
+      <button class="btn btn-primary btn-sm" onclick={prepareSave} disabled={!changeCount || saving || testing}><Save size={11} />Save</button>
       <button class="btn btn-sm btn-danger" onclick={() => (confirmFlushOpen = true)} disabled={flushing || saving}><Trash2 size={11} />Flush</button>
     </div>
   </div>
@@ -302,19 +355,31 @@
         {#if group.items.length}
           <div>
             <p class="mb-2 text-px9 font-semibold uppercase tracking-wider text-zinc-500">{group.label}</p>
+            {#if group.id === "connection" && urlStored && !urlCleared && !urlDraft}
+              <div class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-amber-400/10 bg-amber-400/[.025] px-3 py-2 text-px9 text-amber-200/80">
+                <span>Stored Redis URL aktif; host/port/db/username/password diabaikan sampai URL dihapus.</span>
+                <button type="button" class="btn btn-sm" onclick={() => { urlCleared = true; draft.url = ""; }}>Switch to host/port</button>
+              </div>
+            {/if}
+            {#if group.id === "connection" && urlCleared}
+              <div class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-amber-400/10 bg-amber-400/[.025] px-3 py-2 text-px9 text-amber-200/80">
+                <span>URL tersimpan akan dihapus saat disimpan.</span>
+                <button type="button" class="btn btn-sm" onclick={() => (urlCleared = false)}>Cancel switch</button>
+              </div>
+            {/if}
             <div class="grid gap-3 sm:grid-cols-2">
               {#each group.items as field (field.field_name)}
                 <SettingsField
                   label={field.ui_field_name || field.field_name}
                   fieldName={field.field_name}
                   type={field.field_type}
-                  description={field.field_description || ""}
+                  description={field.field_name === "redis_type" ? "Derived from connection mode (read-only)." : field.field_description || ""}
                   defaultValue={field.field_default}
                   options={field.options}
                   modelOptions={modelNames}
                   bind:value={draft[field.field_name]}
                   secret={isSecret(field.field_name)}
-                  disabled={saving}
+                  disabled={saving || field.field_name === "redis_type" || (urlMode && URL_OVERRIDDEN.has(field.field_name))}
                   idPrefix="cache"
                 />
               {/each}
@@ -355,14 +420,14 @@
     </EmptyState>
   {/if}
 
-  <Modal open={confirmSaveOpen} onClose={() => !saving && (confirmSaveOpen = false)} title="Save cache settings?" description="POST /cache/settings; cache di-reinitialize live." width="max-w-md">
+  <Modal open={confirmSaveOpen} onClose={closeSaveModal} title="Save cache settings?" description="POST /cache/settings; cache di-reinitialize live." width="max-w-md">
     <div class="space-y-3 p-4 sm:p-5">
-      <p class="text-px10 leading-relaxed text-zinc-400">Cache akan di-reinitialize dengan konfigurasi baru. Field yang akan dikirim:</p>
+      <p class="text-px10 leading-relaxed text-zinc-400">Cache akan di-reinitialize dengan konfigurasi baru. Field yang berubah:</p>
       <div class="inset-panel flex flex-wrap gap-1.5 p-3">
         {#each pendingNames as name (name)}<code class="rounded bg-white/[.04] px-1.5 py-0.5 font-mono text-px9 text-zinc-300">{name}</code>{/each}
       </div>
       <div class="flex justify-end gap-2">
-        <button class="btn btn-sm" onclick={() => (confirmSaveOpen = false)} disabled={saving}>Cancel</button>
+        <button class="btn btn-sm" onclick={closeSaveModal} disabled={saving}>Cancel</button>
         <button class="btn btn-primary btn-sm" onclick={confirmSave} disabled={saving}>{saving ? "Saving…" : "Save cache settings"}</button>
       </div>
     </div>

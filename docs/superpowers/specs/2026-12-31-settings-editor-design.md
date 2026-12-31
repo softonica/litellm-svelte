@@ -10,7 +10,7 @@ Make `/models/settings` functional instead of read-only: edit and save router se
 ## Goals
 
 - Schema-driven forms generated from the API's field metadata (22 router fields, 27 cache fields).
-- Send only changed fields; show a confirmation before global/cache writes.
+- Router sends only changed fields; cache sends the full effective non-secret config because the v1.115.1 backend replaces the cache row. Show a confirmation before global/cache writes.
 - Never display or resubmit stored secrets. Blank secret input means “keep stored secret”.
 - Surface API errors inline/toast; refresh from the server after writes.
 - Keep existing colors/typography and the current panel layout.
@@ -77,8 +77,10 @@ Chosen: **1**.
   - Cluster/sentinel: `redis_startup_nodes`, `sentinel_nodes`, `service_name`, `sentinel_password`
   - Semantic cache: `similarity_threshold`, `redis_semantic_cache_embedding_model`, `semantic_cache_scope`
   - Advanced (`<details>` collapsed): GCP/SSL/AWS fields and any unknown field
+- `redis_type` is a read-only derived indicator (the backend derives it from connection mode and strips it on save); it is excluded from payloads.
 - Secret handling: server `***REDACTED***` becomes an empty password input; unchanged secrets are omitted from payloads. Typing a value sends it; clearing a non-secret sends an empty value.
-- Payload always includes `type: "redis"` plus only changed fields.
+- Cache payload: always include `type: "redis"`, every effective non-secret field from `current_values`, and changed fields. Omit untouched secrets and `redis_type`. This is required because `_merge_over_saved` only restores sensitive fields; the backend replaces the row.
+- URL mode: when a stored `url` exists, show that URL mode is active and disable the overridden discrete fields (`host`, `port`, `db`, `username`, `password`). Provide an explicit “Switch to host/port” action that sends `url: ""`; typing a new URL replaces the stored one. This prevents silent no-op edits and preserves URL-mode settings.
 - **Test connection** → `POST /cache/settings/test` with the payload; show inline result (`success`/`failed` message). No save.
 - **Save cache** → confirmation modal listing changed field names + note that cache reinitializes live; `POST /cache/settings`; on success reload cache settings and toast.
 - **Flush cache** → confirmation modal (destructive); `POST /cache/flushall`; toast; keep existing JSON output behavior only for errors/optional debug? Remove the raw JSON dump from normal view; show a concise result.
@@ -90,6 +92,7 @@ Chosen: **1**.
   - Ignored: **Restore** (`{ignored: false}`).
 - Per-warning busy state; PATCH `/health/deployment_warnings/{id}`; toast; `onReload()` to refresh warnings.
 - Severity tone: `critical` red, `warning` amber, otherwise neutral.
+- Env-var-ignored warnings (`ignore.source === "env_var"`) show the env var name and hide Restore; only admin ignores can be restored.
 - If PATCH fails (e.g., no DB), show the API error.
 
 ### API helpers (`src/lib/litellm.ts`)

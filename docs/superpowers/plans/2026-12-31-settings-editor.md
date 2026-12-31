@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Only changed fields are sent to write endpoints.
+- Router sends only changed fields; cache sends the full effective non-secret config (backend replaces the cache row) with untouched secrets and `redis_type` omitted.
 - Never prefill or display stored secrets; blank secret means “keep stored”.
 - Confirmation modal before router save, cache save, and cache flush.
 - No write calls to production during verification; use a mock proxy.
@@ -121,7 +121,7 @@ git commit -m "feat: add editable router settings panel"
 - Auto-load `getCacheSettings(config)` on mount; Reload button; `loading`, `error`.
 - `cacheFields`, `original`, `draft`; initialize redacted (`***REDACTED***`) secrets as empty string + `secretStored` flag; objects/arrays as JSON; booleans as booleans.
 - Group fields (Connection, Cluster/sentinel, Semantic cache, Advanced `<details>`); unknown fields fall into Advanced.
-- `buildPayload()` includes `type: "redis"` plus changed fields only; omit untouched secrets; parse types; validate JSON/numbers.
+- `buildPayload()` includes `type: "redis"`, all effective non-secret fields from `current_values`, and changed fields; omit untouched secrets and `redis_type`; parse types; validate JSON/numbers. Handle URL mode: disable overridden discrete fields while a stored URL is active, and send `url: ""` only on explicit switch.
 - Test connection: POST `/cache/settings/test`, inline result message.
 - Save: confirmation modal listing changed field names + “cache reinitializes live”; POST `/cache/settings`; reload cache settings + `onReload()`; toast.
 - Flush: confirmation modal; POST `/cache/flushall`; toast.
