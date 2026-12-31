@@ -1,18 +1,14 @@
 <script lang="ts">
   import {
-    Activity, BarChart3, Boxes, ChevronDown, CircleHelp, Command, FileText,
-    Globe2, Mail, PenLine, Search, Settings, X,
+    Activity, ChevronDown, Command, Search, Settings, X,
   } from "@lucide/svelte";
   import type { PageKey } from "../types";
-  import type { ProjectStats } from "../lib/analytics";
   import { compactNumber } from "../lib/format";
   import { navItems } from "../lib/pages";
 
   let {
     page,
     onNavigate,
-    projects,
-    onProject,
     source,
     logCount,
     open,
@@ -21,33 +17,12 @@
   }: {
     page: PageKey;
     onNavigate: (page: PageKey) => void;
-    projects: ProjectStats[];
-    onProject: (project: string) => void;
     source: "demo" | "live";
     logCount: number;
     open: boolean;
     onClose: () => void;
     onOpenSettings: () => void;
   } = $props();
-
-  let projectsOpen = $state(true);
-
-  const projectIcons: Record<string, any> = {
-    "Support Copilot": Mail,
-    "Web Scraper": Globe2,
-    "Document AI": FileText,
-    "Data Analyst": BarChart3,
-    "Content Engine": PenLine,
-    "Search API": Search,
-  };
-  const projectColors = [
-    "text-violet-300 bg-violet-400/10",
-    "text-cyan-300 bg-cyan-400/10",
-    "text-orange-300 bg-orange-400/10",
-    "text-emerald-300 bg-emerald-400/10",
-    "text-amber-300 bg-amber-400/10",
-    "text-rose-300 bg-rose-400/10",
-  ];
 </script>
 
 {#snippet content()}
@@ -76,25 +51,6 @@
           </button>
         {/each}
       </nav>
-      <div class="mb-2 mt-6 flex items-center justify-between px-2">
-        <button class="flex items-center gap-1 text-px10 font-medium text-zinc-500" onclick={() => (projectsOpen = !projectsOpen)}>
-          Projects <ChevronDown size={10} class={`transition-transform ${projectsOpen ? "" : "-rotate-90"}`} />
-        </button>
-        <span class="text-px9 text-zinc-600">{projects.length}</span>
-      </div>
-      {#if projectsOpen}
-        <div class="space-y-0.5">
-          {#each projects.slice(0, 6) as project, index (project.name)}
-            {const Icon = $derived(projectIcons[project.name] || Boxes)}
-            <button onclick={() => { onProject(project.name); onClose(); }} class="group flex h-[30px] w-full items-center gap-2.5 rounded-md px-2 text-left transition-colors hover:bg-white/[.025]">
-              <span class={`grid h-[18px] w-[18px] flex-none place-items-center rounded ${projectColors[index % projectColors.length]}`}><Icon size={10} /></span>
-              <span class="min-w-0 flex-1 truncate text-px105 text-zinc-400 group-hover:text-zinc-200">{project.name}</span>
-              {#if project.errorRate > 5}<span class="status-dot red" title={`${project.errorRate.toFixed(1)}% errors`}></span>{/if}
-            </button>
-          {/each}
-          {#if !projects.length}<p class="subtle px-2 py-2 text-px10">No project metadata found.</p>{/if}
-        </div>
-      {/if}
     </div>
     <div class="mt-auto flex-none p-3">
       <button onclick={onOpenSettings} class="panel-hover mb-3 block w-full rounded-lg border divider bg-card p-3 text-left">

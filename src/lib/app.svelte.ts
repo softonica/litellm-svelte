@@ -66,7 +66,6 @@ interface AppStore {
   range: RangeKey;
   logsRange: RangeKey;
   model: string;
-  project: string;
   playgroundModel: string;
   connectionConfig: ConnectionConfig;
   autoRefresh: number;
@@ -89,7 +88,6 @@ export const app: AppStore = $state({
   range: initialRange(),
   logsRange: initialLogsRange(),
   model: "all",
-  project: "all",
   playgroundModel: "",
   connectionConfig: initialConfig(),
   autoRefresh: readStorage<number>("litellm-auto-refresh", 0),
@@ -287,7 +285,6 @@ export function resetWorkspace(): void {
   app.logsRange = "24h";
   app.autoRefresh = 0;
   app.model = "all";
-  app.project = "all";
   notify("Local preferences reset", "Range, auto-refresh, dan playground history sudah dihapus. Koneksi proxy tidak diubah.", "success");
 }
 

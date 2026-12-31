@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    ArrowRight, Boxes, FileText, FlaskConical, Gauge, KeyRound, Layers3,
+    ArrowRight, FileText, FlaskConical, Gauge, KeyRound, Layers3,
     LayoutDashboard, RefreshCw, ScrollText, Search, Terminal, UserRound, Users,
   } from "@lucide/svelte";
   import type { Component } from "svelte";
@@ -27,7 +27,6 @@
     logs: recentLogs,
     onPage,
     onModel,
-    onProject,
     onLog,
   }: {
     open: boolean;
@@ -36,7 +35,6 @@
     logs: RequestLog[];
     onPage: (page: PageKey) => void;
     onModel: (model: string) => void;
-    onProject: (project: string) => void;
     onLog: (log: RequestLog) => void;
   } = $props();
 
@@ -54,10 +52,8 @@
   const normalized = $derived(query.trim().toLowerCase());
   const pages = $derived(pageItems.filter((item) => !normalized || `${item.label} ${item.description}`.toLowerCase().includes(normalized)));
   const models = $derived(normalized ? data.models.filter((model) => `${model.name} ${model.provider} ${model.upstream}`.toLowerCase().includes(normalized)).slice(0, 5) : []);
-  const projects = $derived([...new Set(recentLogs.map((log) => log.project))]);
-  const matchingProjects = $derived(normalized ? projects.filter((project) => project.toLowerCase().includes(normalized)).slice(0, 4) : []);
   const logs = $derived(normalized ? recentLogs.filter((log) => `${log.requestId} ${log.endUser} ${log.keyAlias} ${log.sessionId}`.toLowerCase().includes(normalized)).slice(0, 5) : []);
-  const empty = $derived(!pages.length && !models.length && !matchingProjects.length && !logs.length);
+  const empty = $derived(!pages.length && !models.length && !logs.length);
 </script>
 
 {#snippet commandRow(icon: Component<any>, title: string, subtitle: string, meta: string, onClick: () => void)}
@@ -76,7 +72,7 @@
 <Modal {open} onClose={onClose} title="Search LiteLLM" description="Navigate, filter or open a request." width="max-w-xl">
   <div class="relative border-b divider">
     <Search size={15} class="absolute left-4 top-4 text-zinc-500 sm:left-5" />
-    <input bind:this={inputEl} class="h-12 w-full bg-transparent pl-10 pr-4 text-px12 text-zinc-100 outline-none placeholder:text-zinc-600 sm:pl-11" placeholder="Type a page, model, project or request ID…" bind:value={query} />
+    <input bind:this={inputEl} class="h-12 w-full bg-transparent pl-10 pr-4 text-px12 text-zinc-100 outline-none placeholder:text-zinc-600 sm:pl-11" placeholder="Type a page, model or request ID…" bind:value={query} />
   </div>
   <div class="max-h-[55vh] overflow-y-auto p-2">
     {#if empty}
@@ -99,14 +95,6 @@
         <p class="px-3 pb-1 pt-2 text-px8 font-medium uppercase tracking-[.14em] text-zinc-600">Models</p>
         {#each models as model (model.id)}
           {@render commandRow(Layers3, model.name, `${model.provider} · ${model.mode}`, "", () => { onModel(model.name); onClose(); })}
-        {/each}
-      </section>
-    {/if}
-    {#if matchingProjects.length > 0}
-      <section class="mb-2">
-        <p class="px-3 pb-1 pt-2 text-px8 font-medium uppercase tracking-[.14em] text-zinc-600">Projects</p>
-        {#each matchingProjects as project (project)}
-          {@render commandRow(Boxes, project, "Filter overview to this project", "", () => { onProject(project); onClose(); })}
         {/each}
       </section>
     {/if}

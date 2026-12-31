@@ -5,7 +5,6 @@
   import { AlertTriangle, X } from "@lucide/svelte";
   import "../app.css";
   import type { PageKey } from "../types";
-  import { filterByPeriod, projectStatistics } from "../lib/analytics";
   import { diagnoseLiteLLM } from "../lib/litellm";
   import {
     app, notify, refreshLive, refresh, connect, disconnect, reload, createKey, revokeKey,
@@ -26,18 +25,12 @@
   let { children } = $props();
 
   const pageKey = $derived(pageFromPath(page.url.pathname));
-  const projects = $derived(projectStatistics(filterByPeriod(app.recentLogs, app.range)));
   let deepLinkHandled = false;
 
   const navigate = (next: PageKey) => {
     if (next === "logs") app.logStatusPreset = "all";
     app.sidebarOpen = false;
     navigateTo(next);
-  };
-  const openProject = (name: string) => {
-    app.project = name;
-    app.model = "all";
-    navigate("overview");
   };
   const openErrors = () => {
     app.logStatusPreset = "error";
@@ -112,7 +105,7 @@
   <ConnectScreen config={app.connectionConfig} loading={app.loading} initialError={app.connectError} onConnect={connect} onTest={diagnoseLiteLLM} />
 {:else}
   <div class="app-bg flex min-h-screen">
-    <Sidebar page={pageKey} onNavigate={navigate} {projects} onProject={openProject} source={app.data.source} logCount={app.recentLogs.length} open={app.sidebarOpen} onClose={() => (app.sidebarOpen = false)} onOpenSettings={() => (app.settingsOpen = true)} />
+    <Sidebar page={pageKey} onNavigate={navigate} source={app.data.source} logCount={app.recentLogs.length} open={app.sidebarOpen} onClose={() => (app.sidebarOpen = false)} onOpenSettings={() => (app.settingsOpen = true)} />
     <div class="min-w-0 flex-1">
       <Header page={pageKey} data={app.data} logs={app.recentLogs} loading={app.loading} onRefresh={() => { refresh().catch(() => undefined); }} onMenu={() => (app.sidebarOpen = true)} onOpenSettings={() => (app.settingsOpen = true)} onOpenErrors={openErrors} />
       <MobileTabs page={pageKey} onNavigate={navigate} />
@@ -156,8 +149,7 @@
       data={app.data}
       logs={app.recentLogs}
       onPage={navigate}
-      onModel={(name) => { app.model = name; app.project = "all"; navigate("overview"); }}
-      onProject={openProject}
+      onModel={(name) => { app.model = name; navigate("overview"); }}
       onLog={(log) => (app.selectedLog = log)}
     />
     <Toasts items={app.toasts} dismiss={dismissToast} />
