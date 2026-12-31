@@ -2,7 +2,7 @@
   import type { DailyPoint } from "../types";
   import { compactNumber, dateLabel, money } from "../lib/format";
 
-  let { data, previous = [] }: { data: DailyPoint[]; previous?: DailyPoint[] } = $props();
+  let { data, previous = [], mode = "cache" }: { data: DailyPoint[]; previous?: DailyPoint[]; mode?: "cache" | "status" } = $props();
   let hover = $state<number | null>(null);
 
   const BASE_WIDTH = 760;
@@ -63,8 +63,10 @@
       const previousPoint = prev[index];
       const prevRows = previousPoint ? rowsFor(previousPoint.requests, yMax) : 0;
       const totalRows = rowsFor(point.requests, yMax);
-      const hitRows = Math.min(totalRows, rowsFor(point.cached ?? 0, yMax));
-      return { point, index, x, prevRows, totalRows, hitRows };
+      const topRows = mode === "status"
+        ? Math.min(totalRows, rowsFor(point.failed, yMax))
+        : Math.min(totalRows, rowsFor(point.cached ?? 0, yMax));
+      return { point, index, x, prevRows, totalRows, topRows };
     });
     const labels = [0, 1, 2, 3, 4].map((step) => Math.round(yMax * (1 - step / 4)));
     const tickIndexes = [...new Set([0, Math.floor((current.length - 1) / 2), current.length - 1])];
@@ -76,7 +78,7 @@
 </script>
 
 <div bind:this={wrapper} class="relative w-full" onmouseleave={() => (hover = null)} role="presentation">
-  <svg viewBox={`0 0 ${width} ${height}`} style={`height:${height}px`} class="block w-full" role="img" aria-label="Request volume by period split by cache hit and miss">
+  <svg viewBox={`0 0 ${width} ${height}`} style={`height:${height}px`} class="block w-full" role="img" aria-label={mode === "status" ? "Request volume by period split by success and failure" : "Request volume by period split by cache hit and miss"}>
     <defs>
       <pattern id={gridId} width="12" height="12" patternUnits="userSpaceOnUse">
         <path d="M 12 0 L 0 0 0 12" fill="none" stroke="var(--chart-grid)" stroke-width="1" />
@@ -129,7 +131,9 @@
           width={model.cellW}
           height={model.cellH - model.gap}
           rx={model.cellR}
-          fill={row < bar.hitRows ? `url(#${hitGradientId})` : `url(#${missGradientId})`}
+          fill={mode === "status"
+            ? (row >= bar.totalRows - bar.topRows ? "var(--chart-failed)" : `url(#${hitGradientId})`)
+            : (row < bar.topRows ? `url(#${hitGradientId})` : `url(#${missGradientId})`)}
           opacity={hover === bar.index ? 1 : 0.92}
           pointer-events="none"
         />
@@ -153,9 +157,14 @@
     <div class="pointer-events-none absolute top-2 z-10 min-w-36 rounded-md border border-white/10 bg-tooltip/95 p-2.5 text-px10 shadow-xl backdrop-blur" style={`left:${tooltipLeft}`}>
       <p class="mb-1.5 font-medium text-zinc-200">{formatDate(active.date)}</p>
       <div class="muted flex justify-between gap-5"><span>Requests</span><span class="tabular text-zinc-200">{active.requests.toLocaleString()}</span></div>
-      <div class="muted mt-1 flex justify-between gap-5"><span>Cache hit</span><span class="tabular" style="color:var(--chart-hit-high)">{(active.cached ?? 0).toLocaleString()}</span></div>
-      <div class="muted mt-1 flex justify-between gap-5"><span>Cache miss</span><span class="tabular" style="color:var(--chart-miss-high)">{Math.max(0, active.requests - (active.cached ?? 0)).toLocaleString()}</span></div>
-      <div class="muted mt-1 flex justify-between gap-5"><span>Failed</span><span class="tabular text-red-300">{active.failed.toLocaleString()}</span></div>
+      {#if mode === "status"}
+        <div class="muted mt-1 flex justify-between gap-5"><span>Successful</span><span class="tabular" style="color:var(--chart-hit-high)">{Math.max(0, active.requests - active.failed).toLocaleString()}</span></div>
+        <div class="muted mt-1 flex justify-between gap-5"><span>Failed</span><span class="tabular text-red-300">{active.failed.toLocaleString()}</span></div>
+      {:else}
+        <div class="muted mt-1 flex justify-between gap-5"><span>Cache hit</span><span class="tabular" style="color:var(--chart-hit-high)">{(active.cached ?? 0).toLocaleString()}</span></div>
+        <div class="muted mt-1 flex justify-between gap-5"><span>Cache miss</span><span class="tabular" style="color:var(--chart-miss-high)">{Math.max(0, active.requests - (active.cached ?? 0)).toLocaleString()}</span></div>
+        <div class="muted mt-1 flex justify-between gap-5"><span>Failed</span><span class="tabular text-red-300">{active.failed.toLocaleString()}</span></div>
+      {/if}
       <div class="muted mt-1 flex justify-between gap-5"><span>Spend</span><span class="tabular text-zinc-200">{money(active.spend, true)}</span></div>
     </div>
   {/if}

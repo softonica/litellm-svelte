@@ -10,6 +10,17 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-31-connection-performance-optimization-design.md`
 
+## Addendum: revised direction (default UI parity)
+
+The owner changed direction mid-implementation to **follow the default LiteLLM UI log logic to stay light**. The final implementation supersedes the lazy full-range log-loading parts of Tasks 1–4 and 6:
+
+- **Task 1:** Range helpers remain; obsolete lazy-log helpers/tests (`needsRangeLogs`, `logsQueryWindow`, `hourlyFromLogs`, `mergeDailyFromLogs`, `resolveInitialRange`) were removed.
+- **Task 2:** `fetchLogs` / `loadLiveData` / `LogFetchResult` were replaced by server-side `fetchLogsPage` (page_size 25 default, server filters/sort/search, capped flag). `fetchRecentLogs` defaults to 50 rows; `loadCoreData` still never fetches spend logs.
+- **Task 3:** The store no longer has `ensureRangeLogs`, `logsLoading`, `logsError`, `logsRange`, `logsTruncated`, or `logTotal` usage. It holds `recentLogs` + `ensureRecentLogs` only; `range` defaults to `7d`, `logsRange` to `24h`, with no 12h migration.
+- **Task 4:** Overview charts/KPIs use daily aggregates, Request volume uses `TrafficChart mode="status"` (success/failed), and the Latency card was removed. Logs page uses server-side pagination with retry/page controls and no bulk loading. Layout has no log-loading banners; Header/CommandPalette/Keys/Layout derive log-derived data from recent logs.
+- **Task 5:** The metadata trim sidecar and ops files remain unchanged.
+- **Task 6:** Verified in the worktree: `npm test` (7 passing), `npm run check` (0 errors/0 warnings), `npm run build` (success), plus a bounded Playwright smoke test (fresh connect shell <1s, one recent-logs request `page_size=50`, Logs page `page_size=25` with server-side filter/sort/pagination params, no console errors). Services were stopped after the smoke test.
+
 ## Global Constraints
 
 - Work only in the isolated worktree; do not modify `/opt/litellm/frontend-svelte` main checkout, host nginx, or systemd units, and do not deploy live during this branch.

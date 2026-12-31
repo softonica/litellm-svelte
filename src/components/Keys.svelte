@@ -73,7 +73,7 @@
   const atRisk = $derived(keys.filter((key) => key.budget > 0 && key.spend / key.budget >= 0.8).length);
   const unrestricted = $derived(keys.filter((key) => !key.models.length).length);
   const modelNames = $derived(data.models.map((model) => model.name));
-  const projectNames = $derived([...new Set(data.logs.map((log) => log.project))]);
+  const projectNames = $derived([...new Set(logs.map((log) => log.project))]);
 
   const summaryCards = $derived([
     { label: "Virtual keys", value: keys.length.toLocaleString(), hint: `${active} active credentials`, icon: KeyRound },

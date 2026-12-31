@@ -4,8 +4,7 @@
   import { navigateTo } from "#lib/nav.ts";
   import Models from "#components/Models.svelte";
 
-  const logsReady = $derived(app.logsRange === app.range);
-  const periodLogs = $derived(logsReady ? filterByPeriod(app.data.logs, app.range) : []);
+  const periodLogs = $derived(filterByPeriod(app.recentLogs, app.range));
 </script>
 
 <Models

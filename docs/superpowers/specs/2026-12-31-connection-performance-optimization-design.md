@@ -1,8 +1,26 @@
 # Connection & Logs Performance Optimization
 
 Date: 2026-12-31
-Status: proposed — awaiting approval
+Status: implemented — revised to default UI parity
 Scope: `frontend-svelte` + local backend trim proxy (nginx/LiteLLM boundary)
+
+## Revision: default UI parity
+
+After the initial proposal, the direction changed to **follow the default LiteLLM UI log logic to stay light**. Where the sections below conflict with this revision, this revision wins.
+
+Implemented behavior:
+
+- **Core + recent logs only on connect.** `loadCoreData` loads the non-log endpoints; the store makes exactly one recent-logs request (`/spend/logs/v2?page=1&page_size=50`, 60-day window). There is no full-range bulk fetch, no lazy range-log store, and no `ensureRangeLogs` / `logsLoading` / `logsError` state.
+- **Ranges.** Dashboard range defaults to `7d`; Logs page range defaults to `24h` and persists separately as `litellm-logs-range`. `12h` remains selectable, but there is no one-time `12h` migration.
+- **Overview.** Charts and KPIs use the `/user/daily/activity` daily aggregate (with recent-log fallback for filtered views where needed). Request volume uses `TrafficChart` in `mode="status"` (success vs failed). The Latency P50/P99 card was removed. Project/error/expensive/model tables use the recent 50 logs.
+- **Logs page.** Server-side pagination via `fetchLogsPage` with `page_size` 25 (default), 50, or 100; server-side search, status/model/cache filters, and sorting; retry and page controls. `fetchLogs`, `loadLiveData`, and `LogFetchResult` were removed. Export covers the current page.
+- **Other pages.** Keys/Models/Layout derive their period stats from `app.recentLogs`; Header, CommandPalette, and Keys project names also use recent logs. No page requests full-range logs.
+- **Sidecar trim remains.** `ops/log-trim-proxy.py` still strips non-primitive `metadata` from `/spend/logs/` list responses; host activation remains deferred to merge/deploy.
+
+Revised verification (completed in the isolated worktree):
+
+- `npm test` (7 tests), `npm run check` (0 errors / 0 warnings), `npm run build` (success).
+- Bounded Playwright smoke against the local preview + forward proxy + sidecar: fresh connect rendered the Overview shell in <1s, made exactly one `/spend/logs/v2` request with `page_size=50`, showed Request volume + Success rate and no Latency card; Logs page requested `page_size=25`, and status filter (`status_filter=failure`), sort (`sort_by=spend`), and next page (`page=2`) produced the expected server-side query params; zero console errors.
 
 ## Intent
 

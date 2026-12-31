@@ -1,7 +1,5 @@
-import type { ApiKey, DailyPoint, ModelInfo, PageKey, RangeKey, RequestLog } from '../types';
+import type { ApiKey, DailyPoint, ModelInfo, RangeKey, RequestLog } from '../types';
 import { isoDate, percentile } from './format';
-
-const RANGE_VALUES: RangeKey[] = ['12h', '24h', '7d', '30d'];
 
 export function rangeHours(range: RangeKey): number {
   return range === '12h' ? 12 : range === '24h' ? 24 : range === '7d' ? 168 : 720;
@@ -13,28 +11,6 @@ export function rangeWindowMs(range: RangeKey): number {
 
 export function rangeDays(range: RangeKey): number {
   return range === '7d' ? 7 : range === '30d' ? 30 : 1;
-}
-
-function sqlUtc(date: Date): string {
-  return date.toISOString().slice(0, 19).replace('T', ' ');
-}
-
-export function logsQueryWindow(range: RangeKey, now = Date.now()): { start: string; end: string } {
-  const span = rangeWindowMs(range) * 2;
-  return { start: sqlUtc(new Date(now - span)), end: sqlUtc(new Date(now)) };
-}
-
-export function resolveInitialRange(saved: unknown, migrated: boolean): RangeKey {
-  if (!migrated) return '12h';
-  return typeof saved === 'string' && RANGE_VALUES.includes(saved as RangeKey) ? (saved as RangeKey) : '12h';
-}
-
-export function needsRangeLogs(page: PageKey, range: RangeKey, project: string): boolean {
-  return page !== 'overview' || range === '12h' || range === '24h' || project !== 'all';
-}
-
-export function rangeStart(range: RangeKey, now = Date.now()): number {
-  return now - rangeWindowMs(range);
 }
 
 export function filterByPeriod(logs: RequestLog[], range: RangeKey, previous = false): RequestLog[] {
@@ -106,46 +82,6 @@ export function dailyFromLogs(logs: RequestLog[], days: number, endTime = Date.n
       p50: stats.p50,
       p99: stats.p99,
     });
-  }
-  return points;
-}
-
-export function mergeDailyFromLogs(
-  daily: DailyPoint[],
-  dailyByModel: Record<string, DailyPoint[]>,
-  logs: RequestLog[],
-): { daily: DailyPoint[]; dailyByModel: Record<string, DailyPoint[]> } {
-  const mergePoints = (points: DailyPoint[], sourceLogs: RequestLog[]): DailyPoint[] => {
-    const logPoints = dailyFromLogs(sourceLogs, 60);
-    const byDate = new Map(logPoints.map((point) => [point.date, point]));
-    return points.map((point) => {
-      const logPoint = byDate.get(point.date);
-      if (!logPoint) return point;
-      if (!point.requests && logPoint.requests) return { ...logPoint, date: point.date };
-      return { ...point, p50: logPoint.p50, p99: logPoint.p99, cached: logPoint.cached };
-    });
-  };
-  const nextDaily = mergePoints(daily, logs);
-  const nextByModel: Record<string, DailyPoint[]> = {};
-  for (const [name, points] of Object.entries(dailyByModel)) {
-    nextByModel[name] = mergePoints(points, logs.filter((log) => log.model === name));
-  }
-  return { daily: nextDaily, dailyByModel: nextByModel };
-}
-
-export function hourlyFromLogs(logs: RequestLog[], endTime = Date.now(), hours = 24): DailyPoint[] {
-  const end = new Date(endTime);
-  end.setUTCMinutes(0, 0, 0);
-  const points: DailyPoint[] = [];
-  for (let offset = hours - 1; offset >= 0; offset -= 1) {
-    const bucket = new Date(end.getTime() - offset * 3600000);
-    const next = bucket.getTime() + 3600000;
-    const rows = logs.filter((log) => {
-      const time = new Date(log.timestamp).getTime();
-      return time >= bucket.getTime() && time < next;
-    });
-    const stats = summarize(rows);
-    points.push({ date: bucket.toISOString(), requests: stats.requests, successful: stats.successful, failed: stats.failed, cached: stats.cached, spend: stats.spend, promptTokens: stats.promptTokens, completionTokens: stats.completionTokens, totalTokens: stats.tokens, p50: stats.p50, p99: stats.p99 });
   }
   return points;
 }

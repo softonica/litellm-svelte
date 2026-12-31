@@ -1,5 +1,5 @@
-import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyPoint, DashboardData, DeploymentWarning, HealthCheck, LogFetchResult, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, User } from '../types';
-import { dailyFromLogs, logsQueryWindow } from './analytics';
+import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyPoint, DashboardData, DeploymentWarning, HealthCheck, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, User } from '../types';
+import { dailyFromLogs, rangeWindowMs } from './analytics';
 import { isoDate } from './format';
 
 type JsonRecord = Record<string, unknown>;
@@ -505,43 +505,67 @@ function normalizeLogRows(payload: unknown): RequestLog[] {
   return rawLogs.map(normalizeLog).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 }
 
-export async function fetchLogs(
+export interface LogsPageQuery {
+  page?: number;
+  pageSize?: number;
+  status?: 'all' | 'success' | 'error';
+  model?: string;
+  cache?: 'all' | 'hit' | 'miss';
+  search?: string;
+  sortBy?: 'startTime' | 'spend' | 'total_tokens' | 'request_duration_ms';
+  sortOrder?: 'asc' | 'desc';
+}
+
+export interface LogsPageResult {
+  logs: RequestLog[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  capped: boolean;
+}
+
+function utcSql(date: Date): string {
+  return date.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+export async function fetchLogsPage(
   config: ConnectionConfig,
   range: RangeKey,
-  options: { now?: number; maxPages?: number; pageSize?: number } = {},
-): Promise<LogFetchResult> {
+  query: LogsPageQuery = {},
+): Promise<LogsPageResult> {
   const cleanConfig = { ...config, baseUrl: normalizeBaseUrl(config.baseUrl) };
-  const { now = Date.now(), maxPages = 10, pageSize = 1000 } = options;
-  const { start, end } = logsQueryWindow(range, now);
-  const query = `start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`;
-  const first = await apiRequest<unknown>(cleanConfig, `/spend/logs/v2?${query}&page=1&page_size=${pageSize}`);
-  const body = asRecord(first);
-  const rawTotalPages = Math.max(1, asNumber(body.total_pages, 1));
-  const totalPages = Math.min(rawTotalPages, maxPages);
-  const rows: unknown[] = Array.isArray(body.data) ? [...body.data] : [];
-  if (totalPages > 1) {
-    const rest = await Promise.allSettled(
-      Array.from({ length: totalPages - 1 }, (_, index) =>
-        apiRequest<unknown>(cleanConfig, `/spend/logs/v2?${query}&page=${index + 2}&page_size=${pageSize}`),
-      ),
-    );
-    rest.forEach((result) => {
-      if (result.status === 'fulfilled') {
-        const pageBody = asRecord(result.value);
-        if (Array.isArray(pageBody.data)) rows.push(...pageBody.data);
-      }
-    });
-  }
-  const logs = rows.map(normalizeLog).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  const {
+    page = 1, pageSize = 25, status = 'all', model = 'all', cache = 'all',
+    search = '', sortBy = 'startTime', sortOrder = 'desc',
+  } = query;
+  const now = Date.now();
+  const params = new URLSearchParams({
+    start_date: utcSql(new Date(now - rangeWindowMs(range))),
+    end_date: utcSql(new Date(now)),
+    page: String(page),
+    page_size: String(pageSize),
+    sort_by: sortBy,
+    sort_order: sortOrder,
+  });
+  if (status !== 'all') params.set('status_filter', status === 'error' ? 'failure' : 'success');
+  if (model !== 'all') params.set('model_group', model);
+  if (cache !== 'all') params.set('cache_hit_filter', cache);
+  if (search.trim()) params.set('search', search.trim());
+  const payload = await apiRequest<unknown>(cleanConfig, `/spend/logs/v2?${params.toString()}`);
+  const body = asRecord(payload);
+  const rows = Array.isArray(body.data) ? body.data : [];
   return {
-    logs,
-    total: asNumber(body.total, 0) || logs.length,
-    pagesFetched: totalPages,
-    truncated: rawTotalPages > maxPages,
+    logs: rows.map(normalizeLog),
+    total: asNumber(body.total),
+    page: asNumber(body.page, page),
+    pageSize: asNumber(body.page_size, pageSize),
+    totalPages: Math.max(1, asNumber(body.total_pages, 1)),
+    capped: body.total_is_capped === true,
   };
 }
 
-export async function fetchRecentLogs(config: ConnectionConfig, limit = 200, now = Date.now()): Promise<RequestLog[]> {
+export async function fetchRecentLogs(config: ConnectionConfig, limit = 50, now = Date.now()): Promise<RequestLog[]> {
   const cleanConfig = { ...config, baseUrl: normalizeBaseUrl(config.baseUrl) };
   const start = new Date(now - 59 * 86400000);
   const end = new Date(now);
@@ -702,12 +726,6 @@ export async function loadCoreData(config: ConnectionConfig): Promise<DashboardD
     keyTotal: asNumber(keyBody.total_count, keys.length),
     health,
   };
-}
-
-export async function loadLiveData(config: ConnectionConfig): Promise<DashboardData> {
-  const core = await loadCoreData(config);
-  const { logs, total } = await fetchLogs(config, '30d');
-  return { ...core, logs, logTotal: total };
 }
 
 export async function checkModelHealth(config: ConnectionConfig, model: string): Promise<ModelInfo['status']> {

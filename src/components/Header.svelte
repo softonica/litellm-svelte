@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Bell, BookOpen, Menu, RefreshCw } from "@lucide/svelte";
-  import type { DashboardData, PageKey } from "../types";
+  import type { DashboardData, PageKey, RequestLog } from "../types";
   import { pageTitles } from "../lib/pages";
   import { relativeTime } from "../lib/format";
   import HealthDot from "./HealthDot.svelte";
@@ -9,6 +9,7 @@
   let {
     page,
     data,
+    logs,
     loading,
     onRefresh,
     onMenu,
@@ -17,6 +18,7 @@
   }: {
     page: PageKey;
     data: DashboardData;
+    logs: RequestLog[];
     loading: boolean;
     onRefresh: () => void;
     onMenu: () => void;
@@ -25,7 +27,7 @@
   } = $props();
 
   let notifications = $state(false);
-  const failed = $derived(data.logs.filter((log) => log.status === "error").length);
+  const failed = $derived(logs.filter((log) => log.status === "error").length);
 </script>
 
 <header class="relative z-20 flex h-[52px] items-center gap-2 border-b divider bg-app/90 px-2.5 backdrop-blur-xl sm:h-[58px] sm:px-5">

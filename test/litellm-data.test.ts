@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchLogs, fetchRecentLogs, loadCoreData } from "../src/lib/litellm.ts";
+import { fetchLogsPage, fetchRecentLogs, loadCoreData } from "../src/lib/litellm.ts";
 
 (globalThis as any).window = {
   setTimeout: globalThis.setTimeout.bind(globalThis),
@@ -57,47 +57,47 @@ test("loadCoreData never fetches spend logs", async () => {
   assert.equal(urls.some((url) => url.includes("/spend/logs/v2")), false);
 });
 
-test("fetchLogs 12h queries 24h window and all pages", async () => {
-  const urls: string[] = [];
+test("fetchLogsPage loads one page with server-side filters and sorting", async () => {
+  let called = "";
   globalThis.fetch = async (input) => {
-    const url = String(input);
-    urls.push(url);
-    if (url.includes("page=1")) return json({ total: 2, total_pages: 2, data: [row("a")] });
-    return json({ total: 2, total_pages: 2, data: [row("b")] });
+    called = String(input);
+    return json({
+      data: [row("paged")],
+      total: 123,
+      page: 2,
+      page_size: 25,
+      total_pages: 5,
+      total_is_capped: true,
+    });
   };
-  const now = Date.UTC(2026, 11, 31, 12, 0, 0);
-  const result = await fetchLogs(config, "12h", { now });
-  assert.equal(result.logs.length, 2);
-  assert.equal(result.total, 2);
-  assert.equal(result.pagesFetched, 2);
-  assert.equal(result.truncated, false);
-  assert.equal(result.logs[0].cached, true);
-  assert.equal(urls.length, 2);
-  assert.match(urls[0], /start_date=2026-12-30%2012%3A00%3A00/);
-  assert.match(urls[0], /end_date=2026-12-31%2012%3A00%3A00/);
-});
-
-test("fetchLogs caps pages and reports truncation", async () => {
-  globalThis.fetch = async (input) => {
-    const url = String(input);
-    return json({ total: 12000, total_pages: 12, data: [row(url.includes("page=1") ? "a" : "b")] });
-  };
-  const result = await fetchLogs(config, "30d", { maxPages: 10 });
-  assert.equal(result.pagesFetched, 10);
-  assert.equal(result.truncated, true);
-  assert.equal(result.logs.length, 10);
-});
-
-test("fetchLogs rejects on HTTP error", async () => {
-  globalThis.fetch = async () => new Response(JSON.stringify({ error: "boom" }), {
-    status: 502,
-    statusText: "Bad Gateway",
-    headers: { "content-type": "application/json" },
+  const result = await fetchLogsPage(config, "24h", {
+    page: 2,
+    pageSize: 25,
+    status: "error",
+    model: "m",
+    cache: "hit",
+    search: "abc",
+    sortBy: "spend",
+    sortOrder: "asc",
   });
-  await assert.rejects(() => fetchLogs(config, "24h"), /boom/);
+  assert.equal(result.total, 123);
+  assert.equal(result.page, 2);
+  assert.equal(result.pageSize, 25);
+  assert.equal(result.totalPages, 5);
+  assert.equal(result.capped, true);
+  assert.equal(result.logs.length, 1);
+  assert.equal(result.logs[0].cached, true);
+  assert.match(called, /page=2/);
+  assert.match(called, /page_size=25/);
+  assert.match(called, /status_filter=failure/);
+  assert.match(called, /model_group=m/);
+  assert.match(called, /cache_hit_filter=hit/);
+  assert.match(called, /search=abc/);
+  assert.match(called, /sort_by=spend/);
+  assert.match(called, /sort_order=asc/);
 });
 
-test("fetchRecentLogs requests one 200-row page", async () => {
+test("fetchRecentLogs requests one 50-row page", async () => {
   let called = "";
   globalThis.fetch = async (input) => {
     called = String(input);
@@ -106,5 +106,5 @@ test("fetchRecentLogs requests one 200-row page", async () => {
   const logs = await fetchRecentLogs(config);
   assert.equal(logs.length, 1);
   assert.match(called, /page=1/);
-  assert.match(called, /page_size=200/);
+  assert.match(called, /page_size=50/);
 });

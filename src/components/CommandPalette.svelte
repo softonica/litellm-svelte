@@ -24,6 +24,7 @@
     open,
     onClose,
     data,
+    logs: recentLogs,
     onPage,
     onModel,
     onProject,
@@ -32,6 +33,7 @@
     open: boolean;
     onClose: () => void;
     data: DashboardData;
+    logs: RequestLog[];
     onPage: (page: PageKey) => void;
     onModel: (model: string) => void;
     onProject: (project: string) => void;
@@ -52,9 +54,9 @@
   const normalized = $derived(query.trim().toLowerCase());
   const pages = $derived(pageItems.filter((item) => !normalized || `${item.label} ${item.description}`.toLowerCase().includes(normalized)));
   const models = $derived(normalized ? data.models.filter((model) => `${model.name} ${model.provider} ${model.upstream}`.toLowerCase().includes(normalized)).slice(0, 5) : []);
-  const projects = $derived([...new Set(data.logs.map((log) => log.project))]);
+  const projects = $derived([...new Set(recentLogs.map((log) => log.project))]);
   const matchingProjects = $derived(normalized ? projects.filter((project) => project.toLowerCase().includes(normalized)).slice(0, 4) : []);
-  const logs = $derived(normalized ? data.logs.filter((log) => `${log.requestId} ${log.endUser} ${log.keyAlias} ${log.sessionId}`.toLowerCase().includes(normalized)).slice(0, 5) : []);
+  const logs = $derived(normalized ? recentLogs.filter((log) => `${log.requestId} ${log.endUser} ${log.keyAlias} ${log.sessionId}`.toLowerCase().includes(normalized)).slice(0, 5) : []);
   const empty = $derived(!pages.length && !models.length && !matchingProjects.length && !logs.length);
 </script>
 
@@ -120,7 +122,7 @@
       <div class="px-3 py-4">
         <p class="mb-2 text-px9 font-medium uppercase tracking-wider text-zinc-600">Loaded workspace</p>
         <div class="grid grid-cols-3 gap-2">
-          {#each [[compactNumber(data.logs.length), "requests"], [data.models.length, "models"], [data.keys.length, "virtual keys"]] as [value, label] (label)}
+          {#each [[compactNumber(recentLogs.length), "requests"], [data.models.length, "models"], [data.keys.length, "virtual keys"]] as [value, label] (label)}
             <div class="inset-panel p-2.5 text-center">
               <p class="text-px13 text-zinc-200">{value}</p>
               <p class="mt-0.5 text-px8 text-zinc-600">{label}</p>

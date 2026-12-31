@@ -1,16 +1,15 @@
 <script lang="ts">
   import {
     AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight,
-    CheckCircle2, Download, Layers3, Loader2,
+    CheckCircle2, Download, Layers3,
   } from "@lucide/svelte";
   import type { DashboardData, PageKey, RangeKey, RequestLog } from "../types";
   import {
-    dailyFromLogs, hourlyFromLogs, modelStatistics, needsRangeLogs, pointsForRange,
+    dailyFromLogs, modelStatistics, pointsForRange,
     projectStatistics, rangeDays, summarize, summarizePoints,
   } from "../lib/analytics";
   import { compactNumber, downloadFile, duration, money, percentChange, relativeTime, timeLabel } from "../lib/format";
   import RangeSelect from "./RangeSelect.svelte";
-  import LatencyChart from "./LatencyChart.svelte";
   import SuccessRateChart from "./SuccessRateChart.svelte";
   import MiniBars from "./MiniBars.svelte";
   import Sparkline from "./Sparkline.svelte";
@@ -24,12 +23,6 @@
     data,
     logs,
     previousLogs,
-    recentLogs,
-    logsLoading,
-    recentLogsLoading,
-    logsError,
-    logsTruncated,
-    onRetryLogs,
     range,
     onRangeChange,
     model,
@@ -42,12 +35,6 @@
     data: DashboardData;
     logs: RequestLog[];
     previousLogs: RequestLog[];
-    recentLogs: RequestLog[];
-    logsLoading: boolean;
-    recentLogsLoading: boolean;
-    logsError: string;
-    logsTruncated: boolean;
-    onRetryLogs: () => void;
     range: RangeKey;
     onRangeChange: (range: RangeKey) => void;
     model: string;
@@ -66,39 +53,29 @@
   const days = $derived(rangeDays(range));
   const filtered = $derived(model !== "all" || project !== "all");
   const modelDaily = $derived(model !== "all" && project === "all" ? data.dailyByModel?.[model] : undefined);
-  const hasAggregateSeries = $derived(range !== "12h" && range !== "24h" && ((!filtered && Boolean(data.daily)) || Boolean(modelDaily)));
-  const rangeLogsRequired = $derived(needsRangeLogs("overview", range, project) || (model !== "all" && !modelDaily));
-  const tableLogs = $derived(rangeLogsRequired ? logs : recentLogs);
-  const tableLoading = $derived(rangeLogsRequired ? logsLoading : recentLogsLoading);
-  const tableError = $derived(rangeLogsRequired ? logsError : "");
-  const chartLoading = $derived(logsLoading && rangeLogsRequired);
-  const chartError = $derived(rangeLogsRequired ? logsError : "");
+  const hasAggregateSeries = $derived(Boolean((!filtered && data.daily?.length) || modelDaily?.length));
   const sortedModels = $derived([...data.models].sort((a, b) => a.name.localeCompare(b.name)));
 
   const series = $derived.by(() => {
-    if (range === "12h") return hourlyFromLogs(logs, Date.now(), 12);
-    if (range === "24h") return hourlyFromLogs(logs);
-    if (!filtered && data.daily && data.daily.length >= days) return pointsForRange(data.daily, range);
-    if (modelDaily && modelDaily.length >= days) return pointsForRange(modelDaily, range);
+    if (!filtered && data.daily?.length) return pointsForRange(data.daily, range);
+    if (modelDaily?.length) return pointsForRange(modelDaily, range);
     return dailyFromLogs(logs, days);
   });
 
   const previousSeries = $derived.by(() => {
-    if (range === "12h") return hourlyFromLogs(previousLogs, Date.now() - 12 * 3600000, 12);
-    if (range === "24h") return hourlyFromLogs(previousLogs, Date.now() - 86400000);
     if (!filtered && data.daily && data.daily.length >= days * 2) return pointsForRange(data.daily, range, true);
     if (modelDaily && modelDaily.length >= days * 2) return pointsForRange(modelDaily, range, true);
     return dailyFromLogs(previousLogs, days, Date.now() - days * 86400000);
   });
 
-  const logStats = $derived(summarize(tableLogs));
+  const logStats = $derived(summarize(logs));
   const current = $derived(hasAggregateSeries ? summarizePoints(series) : logStats);
   const previous = $derived(hasAggregateSeries ? summarizePoints(previousSeries) : summarize(previousLogs));
-  const projects = $derived(projectStatistics(tableLogs));
-  const previousProjects = $derived(projectStatistics(rangeLogsRequired ? previousLogs : []));
-  const models = $derived(modelStatistics(data.models, tableLogs));
-  const errors = $derived(tableLogs.filter((log) => log.status === "error").sort((a, b) => b.timestamp.localeCompare(a.timestamp)));
-  const expensive = $derived([...tableLogs].sort((a, b) => b.cost - a.cost));
+  const projects = $derived(projectStatistics(logs));
+  const previousProjects = $derived(projectStatistics(previousLogs));
+  const models = $derived(modelStatistics(data.models, logs));
+  const errors = $derived(logs.filter((log) => log.status === "error").sort((a, b) => b.timestamp.localeCompare(a.timestamp)));
+  const expensive = $derived([...logs].sort((a, b) => b.cost - a.cost));
 
   const incident = $derived([...projects].sort((a, b) => b.errorRate - a.errorRate)[0]);
   const oldIncident = $derived(incident ? previousProjects.find((item) => item.name === incident.name) : undefined);
@@ -106,7 +83,7 @@
 
   const providerCosts = $derived.by(() => {
     const map = new Map<string, number>();
-    tableLogs.forEach((log) => map.set(log.provider, (map.get(log.provider) || 0) + log.cost));
+    logs.forEach((log) => map.set(log.provider, (map.get(log.provider) || 0) + log.cost));
     return [...map.entries()].map(([name, cost]) => ({ name, cost })).sort((a, b) => b.cost - a.cost).slice(0, 5);
   });
   const maxProviderCost = $derived(Math.max(...providerCosts.map((item) => item.cost), 1));
@@ -121,7 +98,7 @@
       const safe = typeof value === "string" && /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
       return `"${safe.replace(/"/g, '""')}"`;
     };
-    const rows = tableLogs.map((log) =>
+    const rows = logs.map((log) =>
       [log.requestId, log.timestamp, log.model, log.project, log.status, log.httpStatus, log.promptTokens, log.completionTokens, log.totalTokens, log.cost, log.latencyMs, log.keyAlias]
         .map(escape)
         .join(","),
@@ -214,23 +191,17 @@
     <div>{@render kpiCard(3, "Tokens", compactNumber(current.tokens), percentChange(current.tokens, previous.tokens), series.map((point) => point.totalTokens), "var(--chart-muted)", false)}</div>
   </section>
 
-  <section class="mb-2.5 grid gap-2.5 sm:mb-3 sm:gap-3 lg:grid-cols-2 xl:grid-cols-[minmax(0,1.9fr)_minmax(250px,.85fr)_minmax(250px,.85fr)]">
-    <div class="stagger-in panel min-w-0 overflow-hidden lg:col-span-2 xl:col-span-1" style="--stagger:2">
+  <section class="mb-2.5 grid gap-2.5 sm:mb-3 sm:gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(290px,.9fr)]">
+    <div class="stagger-in panel min-w-0 overflow-hidden" style="--stagger:2">
       <div class="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 sm:px-4">
         <h3 class="text-px10 font-medium text-zinc-300">Request volume</h3>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:linear-gradient(to top, var(--chart-hit-low), var(--chart-hit-high))"></span>Cache hit</span>
-          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:linear-gradient(to top, var(--chart-miss-low), var(--chart-miss-high))"></span>Cache miss</span>
+          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:linear-gradient(to top, var(--chart-hit-low), var(--chart-hit-high))"></span>Success</span>
+          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-failed)"></span>Failed</span>
           <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-volume-prev)"></span>Period before</span>
         </div>
       </div>
-      {#if chartLoading}
-        <div class="flex h-[232px] items-center justify-center gap-2 text-px10 text-zinc-500"><Loader2 size={12} class="animate-spin" />Loading request logs…</div>
-      {:else if chartError}
-        <div class="flex h-[232px] flex-col items-center justify-center gap-2 text-px10 text-zinc-500"><p>Could not load request logs: {chartError}</p><button class="btn btn-sm" onclick={onRetryLogs}>Retry</button></div>
-      {:else}
-        <div class="px-1 pb-1"><TrafficChart data={series} previous={previousSeries} /></div>
-      {/if}
+      <div class="px-1 pb-1"><TrafficChart data={series} previous={previousSeries} mode="status" /></div>
     </div>
     <div class="stagger-in panel min-w-0 overflow-hidden" style="--stagger:3">
       <div class="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 sm:px-4">
@@ -243,29 +214,7 @@
           <span class="tabular text-px10 text-zinc-300">{(100 - current.errorRate).toFixed(2)}%</span>
         </div>
       </div>
-      {#if chartLoading}
-        <div class="flex h-[232px] items-center justify-center gap-2 text-px10 text-zinc-500"><Loader2 size={12} class="animate-spin" />Loading request logs…</div>
-      {:else if chartError}
-        <div class="flex h-[232px] flex-col items-center justify-center gap-2 text-px10 text-zinc-500"><p>Could not load request logs: {chartError}</p><button class="btn btn-sm" onclick={onRetryLogs}>Retry</button></div>
-      {:else}
-        <div class="px-1 pb-1"><SuccessRateChart data={series} /></div>
-      {/if}
-    </div>
-    <div class="stagger-in panel min-w-0 overflow-hidden" style="--stagger:4">
-      <div class="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 sm:px-4">
-        <h3 class="text-px10 font-medium text-zinc-300">Latency</h3>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:var(--chart-latency-low)"></span>P50</span>
-          <span class="flex items-center gap-1.5 text-px9 text-zinc-500"><span class="h-[7px] w-[7px] rounded-[2px]" style="background:linear-gradient(to top, var(--chart-latency-low), var(--chart-latency-mid), var(--chart-latency-high))"></span>P99 (low → high latency)</span>
-        </div>
-      </div>
-      {#if chartLoading}
-        <div class="flex h-[232px] items-center justify-center gap-2 text-px10 text-zinc-500"><Loader2 size={12} class="animate-spin" />Loading request logs…</div>
-      {:else if chartError}
-        <div class="flex h-[232px] flex-col items-center justify-center gap-2 text-px10 text-zinc-500"><p>Could not load request logs: {chartError}</p><button class="btn btn-sm" onclick={onRetryLogs}>Retry</button></div>
-      {:else}
-        <div class="px-1 pb-1"><LatencyChart data={series} /></div>
-      {/if}
+      <div class="px-1 pb-1"><SuccessRateChart data={series} /></div>
     </div>
   </section>
 
@@ -279,13 +228,9 @@
           </button>
         {/each}
       </div>
-      <span class="hidden text-px9 text-zinc-600 sm:inline">{tab === "projects" ? `${projects.length} active projects` : tab === "models" ? `${models.length} model groups` : `${tableLogs.length} loaded requests`}</span>
+      <span class="hidden text-px9 text-zinc-600 sm:inline">{tab === "projects" ? `${projects.length} active projects` : tab === "models" ? `${models.length} model groups` : `${logs.length} recent requests`}</span>
     </div>
-    {#if tableLoading}
-      <div class="flex h-40 items-center justify-center gap-2 text-px10 text-zinc-500"><Loader2 size={12} class="animate-spin" />Loading request logs…</div>
-    {:else if tableError}
-      <div class="flex h-40 flex-col items-center justify-center gap-2 text-px10 text-zinc-500"><p>Could not load request logs: {tableError}</p><button class="btn btn-sm" onclick={onRetryLogs}>Retry</button></div>
-    {:else if tab === "projects"}
+    {#if tab === "projects"}
       {#if projects.length}
         <div class="table-wrap">
           <table class="data-table min-w-[900px]">
@@ -343,7 +288,7 @@
       </div>
     {/if}
     <div class="flex h-9 items-center justify-between border-t divider px-4 text-px9 text-zinc-600">
-      <span>{logsTruncated ? "latest 10,000 requests loaded" : `${data.logTotal?.toLocaleString() || tableLogs.length.toLocaleString()} logs available · latest page loaded`}</span>
+      <span>{logs.length.toLocaleString()} recent requests · daily aggregate drives the charts</span>
       <button class="flex items-center gap-1 text-zinc-400 hover:text-violet-300" onclick={() => onNavigate(tab === "models" ? "models" : "logs")}>View all <ArrowRight size={10} /></button>
     </div>
   </section>

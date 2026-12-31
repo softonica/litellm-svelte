@@ -2,11 +2,10 @@ import type {
   ApiKey, ConnectionConfig, DashboardData, RangeKey, RequestLog, ToastMessage,
 } from "../types";
 import {
-  checkModelHealth, deleteVirtualKeys, fetchLogs, fetchModelDeployments, fetchRecentLogs, generateVirtualKey, loadCoreData, normalizeBaseUrl,
+  checkModelHealth, deleteVirtualKeys, fetchModelDeployments, fetchRecentLogs, generateVirtualKey, loadCoreData, normalizeBaseUrl,
   sendChatCompletion, updateVirtualKey,
   type ChatInput, type KeyLimitsInput, type NewKeyInput,
 } from "./litellm";
-import { mergeDailyFromLogs, resolveInitialRange } from "./analytics";
 
 export const defaultConfig: ConnectionConfig = { baseUrl: "https://lane.gourl.my.id", apiKey: "", rememberKey: false };
 
@@ -36,12 +35,18 @@ function initialConfig(): ConnectionConfig {
   };
 }
 
+const RANGE_VALUES: RangeKey[] = ["12h", "24h", "7d", "30d"];
+
+function validRange(value: unknown, fallback: RangeKey): RangeKey {
+  return typeof value === "string" && RANGE_VALUES.includes(value as RangeKey) ? (value as RangeKey) : fallback;
+}
+
 function initialRange(): RangeKey {
-  const migrated = readStorage<boolean>("litellm-range-default-12h", false);
-  const saved = readStorage<unknown>("litellm-range", null);
-  const range = resolveInitialRange(saved, migrated);
-  if (!migrated) writeStorage("litellm-range-default-12h", true);
-  return range;
+  return validRange(readStorage<unknown>("litellm-range", null), "7d");
+}
+
+function initialLogsRange(): RangeKey {
+  return validRange(readStorage<unknown>("litellm-logs-range", null), "24h");
 }
 
 export function emptyData(): DashboardData {
@@ -55,14 +60,11 @@ export function emptyData(): DashboardData {
 interface AppStore {
   data: DashboardData;
   recentLogs: RequestLog[];
-  logsLoading: boolean;
-  logsError: string;
-  logsRange: RangeKey | null;
-  logsTruncated: boolean;
   recentLogsLoading: boolean;
   connected: boolean;
   connectError: string;
   range: RangeKey;
+  logsRange: RangeKey;
   model: string;
   project: string;
   playgroundModel: string;
@@ -81,14 +83,11 @@ interface AppStore {
 export const app: AppStore = $state({
   data: emptyData(),
   recentLogs: [],
-  logsLoading: false,
-  logsError: "",
-  logsRange: null,
-  logsTruncated: false,
   recentLogsLoading: false,
   connected: false,
   connectError: "",
   range: initialRange(),
+  logsRange: initialLogsRange(),
   model: "all",
   project: "all",
   playgroundModel: "",
@@ -105,9 +104,7 @@ export const app: AppStore = $state({
 });
 
 let toastCounter = 0;
-let logsSeq = 0;
 let recentSeq = 0;
-let logsInFlight: { range: RangeKey; seq: number; promise: Promise<void> } | null = null;
 let recentInFlight: { seq: number; promise: Promise<void> } | null = null;
 
 export function notify(title: string, description?: string, tone: ToastMessage["tone"] = "default"): void {
@@ -120,50 +117,17 @@ export function dismissToast(id: number): void {
   app.toasts = app.toasts.filter((item) => item.id !== id);
 }
 
-export function ensureRangeLogs(range: RangeKey, force = false): Promise<void> {
-  if (!app.connected) return Promise.resolve();
-  if (!force && app.logsRange === range) return Promise.resolve();
-  if (!force && logsInFlight?.range === range) return logsInFlight.promise;
-  const seq = ++logsSeq;
-  app.logsLoading = true;
-  app.logsError = "";
-  const promise = fetchLogs(app.connectionConfig, range)
-    .then((result) => {
-      if (seq !== logsSeq) return;
-      const merged = mergeDailyFromLogs(app.data.daily ?? [], app.data.dailyByModel ?? {}, result.logs);
-      app.data = {
-        ...app.data,
-        logs: result.logs,
-        logTotal: result.total,
-        daily: merged.daily,
-        dailyByModel: merged.dailyByModel,
-      };
-      app.logsRange = range;
-      app.logsTruncated = result.truncated;
-    })
-    .catch((error) => {
-      if (seq !== logsSeq) return;
-      app.logsError = error instanceof Error ? error.message : "Unable to load request logs";
-    })
-    .finally(() => {
-      if (seq === logsSeq) app.logsLoading = false;
-      if (logsInFlight?.seq === seq) logsInFlight = null;
-    });
-  logsInFlight = { range, seq, promise };
-  return promise;
-}
-
 export function ensureRecentLogs(force = false): Promise<void> {
   if (!app.connected) return Promise.resolve();
   if (!force && app.recentLogs.length) return Promise.resolve();
   if (!force && recentInFlight) return recentInFlight.promise;
   const seq = ++recentSeq;
   app.recentLogsLoading = true;
-  const promise = fetchRecentLogs(app.connectionConfig)
+  const promise = fetchRecentLogs(app.connectionConfig, 50)
     .then((logs) => {
       if (seq === recentSeq) app.recentLogs = logs;
     })
-    .catch(() => { /* range logs surface the error banner */ })
+    .catch(() => { /* recent tables simply stay empty */ })
     .finally(() => {
       if (seq === recentSeq) app.recentLogsLoading = false;
       if (recentInFlight?.seq === seq) recentInFlight = null;
@@ -176,21 +140,15 @@ export async function refreshLive(announce = true): Promise<void> {
   app.loading = true;
   try {
     const core = await loadCoreData(app.connectionConfig);
-    const hasLogs = app.logsRange === app.range;
-    const merged = hasLogs ? mergeDailyFromLogs(core.daily ?? [], core.dailyByModel ?? {}, app.data.logs) : null;
-    app.data = hasLogs
-      ? { ...core, logs: app.data.logs, logTotal: app.data.logTotal, daily: merged!.daily, dailyByModel: merged!.dailyByModel }
-      : core;
+    app.data = core;
     app.connected = true;
     if (announce) {
-      const count = app.data.logs.length || app.recentLogs.length;
-      notify("LiteLLM data refreshed", `${count.toLocaleString()} logs and ${core.models.length} models loaded`, "success");
+      notify("LiteLLM data refreshed", `${core.models.length} models loaded`, "success");
     }
     if (announce && core.partialErrors.length) {
       notify("Some endpoints were unavailable", `${core.partialErrors.length} request${core.partialErrors.length === 1 ? "" : "s"} failed; available data remains visible.`, "error");
     }
     void ensureRecentLogs(true);
-    if (app.logsRange) void ensureRangeLogs(app.logsRange, true);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to load LiteLLM data";
     if (announce) notify("Refresh failed", message, "error");
@@ -241,9 +199,6 @@ export async function connect(config: ConnectionConfig): Promise<void> {
     app.connected = true;
     app.connectionConfig = normalized;
     app.recentLogs = [];
-    app.logsRange = null;
-    app.logsTruncated = false;
-    app.logsError = "";
     writeStorage("litellm-was-live", true);
     writeStorage("litellm-connection", { baseUrl: normalized.baseUrl, apiKey: normalized.rememberKey ? normalized.apiKey : "", rememberKey: normalized.rememberKey });
     try {
@@ -251,10 +206,9 @@ export async function connect(config: ConnectionConfig): Promise<void> {
       else sessionStorage.setItem("litellm-session-key", normalized.apiKey);
     } catch { /* session storage unavailable */ }
     app.settingsOpen = false;
-    notify("Connected to LiteLLM", `${core.models.length} models · loading logs`, "success");
+    notify("Connected to LiteLLM", `${core.models.length} models loaded`, "success");
     if (core.partialErrors.length) notify("Connected with partial data", "Open the warning below the header for endpoint details.", "error");
     void ensureRecentLogs(true);
-    if (app.range === "12h" || app.range === "24h") void ensureRangeLogs(app.range, true);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Connection failed";
     app.connectError = message;
@@ -271,14 +225,8 @@ export function disconnect(): void {
   app.connected = false;
   app.data = emptyData();
   app.recentLogs = [];
-  app.logsLoading = false;
-  app.logsError = "";
-  app.logsRange = null;
-  app.logsTruncated = false;
   app.recentLogsLoading = false;
-  logsSeq += 1;
   recentSeq += 1;
-  logsInFlight = null;
   recentInFlight = null;
   writeStorage("litellm-was-live", false);
   writeStorage("litellm-connection", { baseUrl: clean.baseUrl, apiKey: "", rememberKey: false });
@@ -334,8 +282,9 @@ export async function sendChat(input: ChatInput): Promise<unknown> {
 }
 
 export function resetWorkspace(): void {
-  ["litellm-range", "litellm-auto-refresh", "litellm-playground-history"].forEach((key) => localStorage.removeItem(key));
-  app.range = "12h";
+  ["litellm-range", "litellm-logs-range", "litellm-auto-refresh", "litellm-playground-history"].forEach((key) => localStorage.removeItem(key));
+  app.range = "7d";
+  app.logsRange = "24h";
   app.autoRefresh = 0;
   app.model = "all";
   app.project = "all";
