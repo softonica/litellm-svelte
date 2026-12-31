@@ -1,0 +1,17 @@
+[Unit]
+Description=LiteLLM spend-log metadata trim proxy
+After=network.target docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/litellm/log-trim-proxy.py --host 127.0.0.1 --port 4001 --upstream http://127.0.0.1:4000
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
