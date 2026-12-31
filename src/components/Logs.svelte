@@ -1,16 +1,18 @@
 <script lang="ts">
   import {
     ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Download, Filter,
-    Search, ScrollText, X,
+    ScrollText,
   } from "@lucide/svelte";
   import { untrack } from "svelte";
   import type { DashboardData, RangeKey, RequestLog } from "../types";
   import { compactNumber, downloadFile, duration, money, timeLabel } from "../lib/format";
   import EmptyState from "./EmptyState.svelte";
+  import FilterPanel from "./FilterPanel.svelte";
   import InfoTooltip from "./InfoTooltip.svelte";
   import HealthDot from "./HealthDot.svelte";
   import ProviderMark from "./ProviderMark.svelte";
   import RangeSelect from "./RangeSelect.svelte";
+  import SearchField from "./SearchField.svelte";
 
   let {
     data,
@@ -69,6 +71,7 @@
   const cached = $derived(filtered.filter((log) => log.cached).length);
   const spend = $derived(filtered.reduce((sum, log) => sum + log.cost, 0));
   const hasFilters = $derived(Boolean(search || status !== "all" || model !== "all" || project !== "all" || cache !== "all"));
+  const activeFilters = $derived([status !== "all", model !== "all", project !== "all", cache !== "all"].filter(Boolean).length);
   const pageSelected = $derived(visible.length > 0 && visible.every((log) => selected.has(log.id)));
 
   $effect(() => {
@@ -101,6 +104,7 @@
     selected = next;
   };
   const clearFilters = () => { search = ""; status = "all"; model = "all"; project = "all"; cache = "all"; };
+  const clearPanelFilters = () => { status = "all"; model = "all"; project = "all"; cache = "all"; };
 
   function csvCell(value: unknown): string {
     const raw = String(value ?? "");
@@ -140,33 +144,40 @@
 
   <section class="stagger-in panel overflow-hidden" style="--stagger:1">
     <div class="flex flex-col gap-2 border-b divider p-2.5 sm:p-3 xl:flex-row xl:items-center">
-      <div class="relative min-w-0 flex-1 xl:max-w-sm">
-        <Search size={12} class="absolute left-3 top-2.5 text-zinc-600" />
-        <input class="input h-8 pl-8 pr-8 text-px10" placeholder="Search request ID, user, key, trace…" bind:value={search} />
-        {#if search}<button class="absolute right-2.5 top-2.5 text-zinc-500" onclick={() => (search = "")} aria-label="Clear search"><X size={12} /></button>{/if}
+      <SearchField bind:value={search} placeholder="Search request ID, user, key, trace…" class="min-w-0 flex-1 xl:max-w-sm" />
+      <div class="flex flex-wrap items-center gap-2 xl:ml-auto">
+        <RangeSelect {range} {onRangeChange} widthClass="w-[140px]" />
+        <button class="btn btn-sm flex-1 xl:flex-none" onclick={exportLogs}><Download size={11} />{selected.size ? `Export ${selected.size}` : "Export CSV"}</button>
       </div>
-      <div class="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-4 xl:flex xl:justify-end">
-        <select class="select h-8 text-px10 xl:w-[105px]" bind:value={status} aria-label="Status filter">
+    </div>
+    <FilterPanel activeCount={activeFilters} onReset={clearPanelFilters}>
+      <div>
+        <span class="filter-label">Status</span>
+        <select class="select h-8 text-px10" bind:value={status} aria-label="Status filter">
           <option value="all">All statuses</option><option value="success">Success</option><option value="error">Failed</option>
         </select>
-        <select class="select h-8 text-px10 xl:w-[155px]" bind:value={model} aria-label="Model filter">
+      </div>
+      <div>
+        <span class="filter-label">Model</span>
+        <select class="select h-8 text-px10" bind:value={model} aria-label="Model filter">
           <option value="all">All models</option>
           {#each data.models as item (item.id)}<option value={item.name}>{item.name}</option>{/each}
         </select>
-        <select class="select h-8 text-px10 xl:w-[140px]" bind:value={project} aria-label="Project filter">
+      </div>
+      <div>
+        <span class="filter-label">Project</span>
+        <select class="select h-8 text-px10" bind:value={project} aria-label="Project filter">
           <option value="all">All projects</option>
           {#each projects as item (item)}<option value={item}>{item}</option>{/each}
         </select>
-        <select class="select h-8 text-px10 xl:w-[105px]" bind:value={cache} aria-label="Cache filter">
+      </div>
+      <div>
+        <span class="filter-label">Cache</span>
+        <select class="select h-8 text-px10" bind:value={cache} aria-label="Cache filter">
           <option value="all">Cache: all</option><option value="hit">Cache hit</option><option value="miss">Cache miss</option>
         </select>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <RangeSelect {range} {onRangeChange} widthClass="w-[140px]" />
-        <button class="btn btn-sm flex-1 xl:flex-none" onclick={exportLogs}><Download size={11} />{selected.size ? `Export ${selected.size}` : "Export CSV"}</button>
-        {#if hasFilters}<button class="btn btn-sm" onclick={clearFilters}>Clear</button>{/if}
-      </div>
-    </div>
+    </FilterPanel>
     <div class="flex items-center justify-between border-b divider px-3 py-2 text-px9 text-zinc-500">
       <span class="flex items-center gap-1.5"><Filter size={10} />{range} window · {filtered.length.toLocaleString()} rows</span>
       <span class="flex items-center gap-1.5">{data.logs.length.toLocaleString()} loaded<InfoTooltip text="Local pagination over the latest loaded page. Live search only covers this loaded page." label="About pagination" /></span>
