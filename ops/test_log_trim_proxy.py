@@ -109,6 +109,22 @@ class TrimProxyIntegrationTests(unittest.TestCase):
         with urllib.request.urlopen(self.base + path, timeout=5) as response:
             return response.status, json.loads(response.read())
 
+    def test_options_preflight_returns_cors_headers(self):
+        request = urllib.request.Request(
+            self.base + "/spend/logs/v2?page=1",
+            method="OPTIONS",
+            headers={
+                "Origin": "https://aillm.gourl.my.id",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual(response.status, 204)
+            self.assertEqual(response.headers.get("access-control-allow-origin"), "*")
+            self.assertIn("GET", response.headers.get("access-control-allow-methods", ""))
+            self.assertEqual(response.headers.get("access-control-allow-headers"), "authorization")
+
     def test_spend_logs_list_is_trimmed(self):
         status, body = self.get("/spend/logs/v2?page=1")
         self.assertEqual(status, 200)

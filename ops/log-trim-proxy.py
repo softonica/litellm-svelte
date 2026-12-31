@@ -55,13 +55,28 @@ class TrimHandler(BaseHTTPRequestHandler):
         # Suppress default request logging (which includes query strings).
         pass
 
+    def _cors_headers(self) -> None:
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT")
+        requested_headers = self.headers.get("Access-Control-Request-Headers")
+        self.send_header("Access-Control-Allow-Headers", requested_headers or "Authorization, Content-Type")
+        self.send_header("Access-Control-Max-Age", "600")
+
     def _send_error(self, status: int, message: str) -> None:
         payload = json.dumps({"error": message}).encode("utf-8")
         self.send_response(status)
+        self._cors_headers()
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self._cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        print(f"OPTIONS {urllib.parse.urlsplit(self.path).path} 204", flush=True)
 
     def _proxy(self) -> None:
         headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
@@ -109,6 +124,8 @@ class TrimHandler(BaseHTTPRequestHandler):
             if key in {"content-length", "transfer-encoding", "connection", "content-encoding", "keep-alive"}:
                 continue
             self.send_header(key, value)
+        if "access-control-allow-origin" not in response_headers:
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         if self.command != "HEAD":
