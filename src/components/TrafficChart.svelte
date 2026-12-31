@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DailyPoint } from "../types";
   import { compactNumber, dateLabel, money } from "../lib/format";
+  import { chartDateKind, chartTickIndexes, type ChartDateKind } from "../lib/overview";
 
   let { data, previous = [], mode = "cache" }: { data: DailyPoint[]; previous?: DailyPoint[]; mode?: "cache" | "status" } = $props();
   let hover = $state<number | null>(null);
@@ -38,10 +39,20 @@
   const width = $derived(measured >= 40 ? measured : BASE_WIDTH);
   const chartWidth = $derived(width - left - right);
 
-  const formatDate = (date: string) =>
-    date.length > 10
-      ? new Intl.DateTimeFormat("en-US", { hour: "numeric" }).format(new Date(date))
-      : dateLabel(date);
+  const hourFormat = new Intl.DateTimeFormat("en-US", { hour: "numeric" });
+  const monthDayFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+  const tooltipDateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+  const formatDate = (date: string, kind: ChartDateKind) => {
+    if (date.length <= 10) return dateLabel(date);
+    if (kind === "hourly") return hourFormat.format(new Date(date));
+    const day = monthDayFormat.format(new Date(date));
+    const hour = hourFormat.format(new Date(date)).replace(" ", "");
+    return `${day} ${hour}`;
+  };
+
+  const formatTooltipDate = (date: string) =>
+    date.length > 10 ? tooltipDateFormat.format(new Date(date)) : dateLabel(date);
 
   const rowsFor = (value: number, yMax: number) => {
     if (!Number.isFinite(value) || value <= 0) return 0;
@@ -69,8 +80,9 @@
       return { point, index, x, prevRows, totalRows, topRows };
     });
     const labels = [0, 1, 2, 3, 4].map((step) => Math.round(yMax * (1 - step / 4)));
-    const tickIndexes = [...new Set([0, Math.floor((current.length - 1) / 2), current.length - 1])];
-    return { current, slot, cellW, cellH, gap, cellR, bars, labels, tickIndexes };
+    const dateKind = chartDateKind(current.map((point) => point.date));
+    const tickIndexes = chartTickIndexes(current.length);
+    return { current, dateKind, slot, cellW, cellH, gap, cellR, bars, labels, tickIndexes };
   });
 
   const active = $derived(hover === null ? null : model.current[hover]);
@@ -148,14 +160,14 @@
           text-anchor={index === 0 ? "start" : index === model.current.length - 1 ? "end" : "middle"}
           fill="var(--chart-label)"
           font-size="11"
-        >{index === model.current.length - 1 && model.current.length > 2 ? "Today" : formatDate(model.current[index].date)}</text>
+        >{index === model.current.length - 1 && model.current.length > 2 && model.dateKind === "daily" ? "Today" : formatDate(model.current[index].date, model.dateKind)}</text>
       {/if}
     {/each}
   </svg>
 
   {#if active && hover !== null}
     <div class="pointer-events-none absolute top-2 z-10 min-w-36 rounded-md border border-white/10 bg-tooltip/95 p-2.5 text-px10 shadow-xl backdrop-blur" style={`left:${tooltipLeft}`}>
-      <p class="mb-1.5 font-medium text-zinc-200">{formatDate(active.date)}</p>
+      <p class="mb-1.5 font-medium text-zinc-200">{formatTooltipDate(active.date)}</p>
       <div class="muted flex justify-between gap-5"><span>Requests</span><span class="tabular text-zinc-200">{active.requests.toLocaleString()}</span></div>
       {#if mode === "status"}
         <div class="muted mt-1 flex justify-between gap-5"><span>Successful</span><span class="tabular" style="color:var(--chart-hit-high)">{Math.max(0, active.requests - active.failed).toLocaleString()}</span></div>
