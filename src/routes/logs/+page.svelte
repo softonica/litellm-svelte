@@ -1,9 +1,21 @@
 <script lang="ts">
-  import { app } from "#lib/app.svelte.ts";
+  import { app, ensureRangeLogs } from "#lib/app.svelte.ts";
   import { filterByPeriod } from "#lib/analytics.ts";
   import Logs from "#components/Logs.svelte";
 
-  const periodLogs = $derived(filterByPeriod(app.data.logs, app.range));
+  const logsReady = $derived(app.logsRange === app.range);
+  const periodLogs = $derived(logsReady ? filterByPeriod(app.data.logs, app.range) : []);
 </script>
 
-<Logs data={app.data} logs={periodLogs} range={app.range} onRangeChange={(next) => (app.range = next)} onSelectLog={(log) => (app.selectedLog = log)} statusPreset={app.logStatusPreset} />
+<Logs
+  data={app.data}
+  logs={periodLogs}
+  logsLoading={app.logsLoading || !logsReady}
+  logsError={app.logsError}
+  logsTruncated={app.logsTruncated}
+  onRetryLogs={() => ensureRangeLogs(app.range, true)}
+  range={app.range}
+  onRangeChange={(next) => (app.range = next)}
+  onSelectLog={(log) => (app.selectedLog = log)}
+  statusPreset={app.logStatusPreset}
+/>

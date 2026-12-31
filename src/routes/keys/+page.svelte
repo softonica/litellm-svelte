@@ -4,7 +4,8 @@
   import { navigateTo } from "#lib/nav.ts";
   import Keys from "#components/Keys.svelte";
 
-  const budgetLogs = $derived(filterByPeriod(app.data.logs, app.range));
+  const logsReady = $derived(app.logsRange === app.range);
+  const budgetLogs = $derived(logsReady ? filterByPeriod(app.data.logs, app.range) : []);
 </script>
 
 <Keys

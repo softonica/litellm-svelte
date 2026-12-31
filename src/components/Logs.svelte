@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Download, Filter,
-    ScrollText,
+    Loader2, ScrollText,
   } from "@lucide/svelte";
   import { untrack } from "svelte";
   import type { DashboardData, RangeKey, RequestLog } from "../types";
@@ -17,6 +17,10 @@
   let {
     data,
     logs,
+    logsLoading,
+    logsError,
+    logsTruncated,
+    onRetryLogs,
     range,
     onRangeChange,
     onSelectLog,
@@ -24,6 +28,10 @@
   }: {
     data: DashboardData;
     logs: RequestLog[];
+    logsLoading: boolean;
+    logsError: string;
+    logsTruncated: boolean;
+    onRetryLogs: () => void;
     range: RangeKey;
     onRangeChange: (range: RangeKey) => void;
     onSelectLog: (log: RequestLog) => void;
@@ -179,10 +187,14 @@
       </label>
     </FilterPanel>
     <div class="flex items-center justify-between border-b divider px-3 py-2 text-px9 text-zinc-500">
-      <span class="flex items-center gap-1.5"><Filter size={10} />{range} window · {filtered.length.toLocaleString()} rows</span>
-      <span class="flex items-center gap-1.5">{data.logs.length.toLocaleString()} loaded<InfoTooltip text="Local pagination over the latest loaded page. Live search only covers this loaded page." label="About pagination" /></span>
+      <span class="flex items-center gap-1.5"><Filter size={10} />{range} window · {logsLoading ? "loading…" : `${filtered.length.toLocaleString()} rows`}</span>
+      <span class="flex items-center gap-1.5">{logsTruncated ? "latest 10,000 loaded" : `${data.logs.length.toLocaleString()} loaded`}<InfoTooltip text="Local pagination over the latest loaded page. Live search only covers this loaded page." label="About pagination" /></span>
     </div>
-    {#if visible.length}
+    {#if logsLoading}
+      <div class="flex h-48 items-center justify-center gap-2 text-px10 text-zinc-500"><Loader2 size={12} class="animate-spin" />Loading request logs…</div>
+    {:else if logsError}
+      <div class="flex h-48 flex-col items-center justify-center gap-2 text-px10 text-zinc-500"><p>Could not load request logs: {logsError}</p><button class="btn btn-sm" onclick={onRetryLogs}>Retry</button></div>
+    {:else if visible.length}
       <div class="table-wrap">
         <table class="data-table min-w-[1120px]">
           <thead>

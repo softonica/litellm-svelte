@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { afterNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { AlertTriangle, X } from "@lucide/svelte";
+  import { AlertTriangle, Loader2, X } from "@lucide/svelte";
   import "../app.css";
   import type { PageKey } from "../types";
   import { filterByPeriod, projectStatistics } from "../lib/analytics";
@@ -10,6 +10,7 @@
   import {
     app, notify, refreshLive, refresh, connect, disconnect, reload, createKey, revokeKey,
     updateKey, runHealthCheck, sendChat, resetWorkspace, dismissToast, writeStorage, readStorage,
+    ensureRangeLogs, ensureRecentLogs,
   } from "../lib/app.svelte";
   import { pageFromPath, pagePaths, navigateTo, navigateToPath } from "../lib/nav";
   import Sidebar from "../components/Sidebar.svelte";
@@ -26,7 +27,8 @@
   let { children } = $props();
 
   const pageKey = $derived(pageFromPath(page.url.pathname));
-  const projects = $derived(projectStatistics(filterByPeriod(app.data.logs, app.range)));
+  const projectLogs = $derived(app.logsRange === app.range ? app.data.logs : app.recentLogs);
+  const projects = $derived(projectStatistics(filterByPeriod(projectLogs, app.range)));
   let deepLinkHandled = false;
 
   const navigate = (next: PageKey) => {
@@ -87,10 +89,17 @@
     if (!app.data.models.some((item) => item.name === app.playgroundModel)) app.playgroundModel = app.data.models[0]?.name || "";
   });
   $effect(() => {
-    if (deepLinkHandled || !app.data.logs.length) return;
+    if (!app.connected) return;
+    const range = app.range;
+    void ensureRangeLogs(range).catch(() => undefined);
+    if (!app.recentLogs.length && !app.recentLogsLoading) void ensureRecentLogs().catch(() => undefined);
+  });
+  $effect(() => {
+    const searchLogs = app.logsRange === app.range ? app.data.logs : app.recentLogs;
+    if (deepLinkHandled || !searchLogs.length) return;
     const id = new URLSearchParams(window.location.search).get("request");
     if (!id) { deepLinkHandled = true; return; }
-    const match = app.data.logs.find((log) => log.requestId === id || log.sessionId === id);
+    const match = searchLogs.find((log) => log.requestId === id || log.sessionId === id);
     if (match) {
       app.selectedLog = match;
       deepLinkHandled = true;
@@ -111,13 +120,24 @@
   <ConnectScreen config={app.connectionConfig} loading={app.loading} initialError={app.connectError} onConnect={connect} onTest={diagnoseLiteLLM} />
 {:else}
   <div class="app-bg flex min-h-screen">
-    <Sidebar page={pageKey} onNavigate={navigate} {projects} onProject={openProject} source={app.data.source} logCount={app.data.logs.length} open={app.sidebarOpen} onClose={() => (app.sidebarOpen = false)} onOpenSettings={() => (app.settingsOpen = true)} />
+    <Sidebar page={pageKey} onNavigate={navigate} {projects} onProject={openProject} source={app.data.source} logCount={app.data.logs.length || app.recentLogs.length} open={app.sidebarOpen} onClose={() => (app.sidebarOpen = false)} onOpenSettings={() => (app.settingsOpen = true)} />
     <div class="min-w-0 flex-1">
       <Header page={pageKey} data={app.data} loading={app.loading} onRefresh={() => { refresh().catch(() => undefined); }} onMenu={() => (app.sidebarOpen = true)} onOpenSettings={() => (app.settingsOpen = true)} onOpenErrors={openErrors} />
       <MobileTabs page={pageKey} onNavigate={navigate} />
-      {#if app.loading}
+      {#if app.loading || app.logsLoading}
         <div class="fixed left-0 right-0 top-0 z-[80] h-[2px] overflow-hidden bg-violet-400/10">
           <div class="h-full w-1/3 animate-[shimmer_1.2s_infinite] bg-violet-400"></div>
+        </div>
+      {/if}
+      {#if app.logsLoading}
+        <div class="flex items-center gap-2 border-b divider bg-elevated px-4 py-1.5 text-px9 text-zinc-500">
+          <Loader2 size={11} class="animate-spin" />Loading request logs for {app.range}…
+        </div>
+      {/if}
+      {#if app.logsError && !app.logsLoading}
+        <div class="flex items-center gap-2 border-b border-amber-400/10 bg-amber-400/[.035] px-4 py-1.5 text-px9 text-amber-200/80">
+          <AlertTriangle size={11} />Request logs: {app.logsError}
+          <button class="ml-auto underline" onclick={() => ensureRangeLogs(app.range, true)}>Retry</button>
         </div>
       {/if}
       {#if app.data.partialErrors.length > 0 && app.errorsVisible}
@@ -130,7 +150,7 @@
       <main>{@render children()}</main>
       <footer class="mx-auto flex max-w-[1500px] flex-col gap-1 px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-2 text-px8 text-zinc-700 sm:flex-row sm:items-center sm:justify-between">
         <span>LiteLLM gateway console · {app.connectionConfig.baseUrl}</span>
-        <span>Updated {new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit" }).format(new Date(app.data.generatedAt))} · {app.data.logs.length.toLocaleString()} request rows loaded</span>
+        <span>Updated {new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit" }).format(new Date(app.data.generatedAt))} · {(app.data.logs.length || app.recentLogs.length).toLocaleString()} request rows loaded</span>
       </footer>
     </div>
     <LogDrawer log={app.selectedLog} onClose={() => (app.selectedLog = null)} onCopy={(message) => notify(message, undefined, "success")} />
