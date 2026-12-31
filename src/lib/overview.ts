@@ -2,6 +2,20 @@ export function maskKeyId(id: string): string {
   return id.length <= 12 ? id : `${id.slice(0, 8)}…`;
 }
 
+export type LogsPanelState = "loading" | "error" | "empty-filtered" | "hidden" | "table";
+
+export function logsPanelState(input: {
+  loading: boolean;
+  error: boolean;
+  rowCount: number;
+  hasFilters: boolean;
+}): LogsPanelState {
+  if (input.loading) return "loading";
+  if (input.error) return "error";
+  if (input.rowCount === 0) return input.hasFilters ? "empty-filtered" : "hidden";
+  return "table";
+}
+
 export type UsageViewState = "loading" | "error" | "empty" | "ready";
 
 export function overviewUsageState(input: {

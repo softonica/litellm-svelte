@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app, refresh } from "#lib/app.svelte.ts";
+  import { navigateTo } from "#lib/nav.ts";
   import Overview from "#components/Overview.svelte";
 </script>
 
@@ -11,4 +12,9 @@
   model={app.model}
   onModelChange={(next) => (app.model = next)}
   onRetry={() => { refresh().catch(() => undefined); }}
+  config={app.connectionConfig}
+  logsRange={app.logsRange}
+  onLogsRangeChange={(next) => (app.logsRange = next)}
+  onSelectLog={(log) => (app.selectedLog = log)}
+  onNavigate={(next) => navigateTo(next)}
 />

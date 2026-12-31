@@ -1,10 +1,11 @@
 <script lang="ts">
   import { AlertTriangle, Layers3, RefreshCw } from "@lucide/svelte";
-  import type { DashboardData, RangeKey } from "../types";
+  import type { ConnectionConfig, DashboardData, PageKey, RangeKey, RequestLog } from "../types";
   import { filterDailyRange, rollupBreakdown, summarizeDailyMetrics } from "../lib/analytics";
   import { compactNumber, duration, money } from "../lib/format";
   import { maskKeyId, overviewUsageState } from "../lib/overview";
   import EmptyState from "./EmptyState.svelte";
+  import OverviewLogs from "./OverviewLogs.svelte";
   import RangeSelect from "./RangeSelect.svelte";
   import Sparkline from "./Sparkline.svelte";
   import UsageBreakdownChart from "./UsageBreakdownChart.svelte";
@@ -17,6 +18,11 @@
     model,
     onModelChange,
     onRetry,
+    config,
+    logsRange,
+    onLogsRangeChange,
+    onSelectLog,
+    onNavigate,
   }: {
     data: DashboardData;
     loading?: boolean;
@@ -25,6 +31,11 @@
     model: string;
     onModelChange: (model: string) => void;
     onRetry: () => void;
+    config: ConnectionConfig;
+    logsRange: RangeKey;
+    onLogsRangeChange: (range: RangeKey) => void;
+    onSelectLog: (log: RequestLog) => void;
+    onNavigate: (page: PageKey) => void;
   } = $props();
 
   let showUnknown = $state(false);
@@ -267,4 +278,13 @@
       </section>
     {/if}
   {/if}
+
+  <OverviewLogs
+    data={data}
+    config={config}
+    range={logsRange}
+    onRangeChange={onLogsRangeChange}
+    onSelectLog={onSelectLog}
+    onViewAll={() => onNavigate("logs")}
+  />
 </div>
