@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { KeyRound, Pencil, Plus, Search, Trash2, X } from "@lucide/svelte";
+  import { KeyRound, Pencil, Plus, Trash2 } from "@lucide/svelte";
   import type { ConnectionConfig, Credential, DashboardData } from "../types";
   import { createCredential, deleteCredential, updateCredential, type CredentialInput } from "../lib/litellm";
   import CredentialFormModal from "./CredentialFormModal.svelte";
   import EmptyState from "./EmptyState.svelte";
   import InfoTooltip from "./InfoTooltip.svelte";
   import Modal from "./Modal.svelte";
+  import SearchField from "./SearchField.svelte";
 
   let {
     data,
@@ -77,11 +78,7 @@
 
   <section class="stagger-in panel overflow-hidden" style="--stagger:1">
     <div class="flex flex-col gap-2 border-b divider p-2.5 sm:p-3 md:flex-row md:items-center">
-      <div class="relative flex-1 md:max-w-sm">
-        <Search size={12} class="absolute left-3 top-2.5 text-zinc-600" />
-        <input class="input h-8 pl-8 pr-8 text-px10" placeholder="Search credential name or provider…" bind:value={search} />
-        {#if search}<button class="absolute right-2.5 top-2.5 text-zinc-500" onclick={() => (search = "")} aria-label="Clear search"><X size={12} /></button>{/if}
-      </div>
+      <SearchField bind:value={search} placeholder="Search credential name or provider…" class="flex-1 md:max-w-sm" />
       <div class="flex items-center gap-2 md:ml-auto">
         <InfoTooltip text="Credential disimpan di LiteLLM (/credentials) dan bisa dipakai deployment via litellm_credential_name." />
         <button class="btn btn-primary h-8 text-px10" onclick={() => (createOpen = true)}><Plus size={12} />Create credential</button>

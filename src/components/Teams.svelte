@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Pencil, Plus, Search, Trash2, Users, X } from "@lucide/svelte";
+  import { Pencil, Plus, Trash2, Users } from "@lucide/svelte";
   import type { ConnectionConfig, DashboardData, Team } from "../types";
   import {
     addTeamMember, createTeam, deleteTeam, removeTeamMember, updateTeam,
@@ -10,6 +10,7 @@
   import InfoTooltip from "./InfoTooltip.svelte";
   import HealthDot from "./HealthDot.svelte";
   import Modal from "./Modal.svelte";
+  import SearchField from "./SearchField.svelte";
   import TeamFormModal from "./TeamFormModal.svelte";
   import TeamMembersModal from "./TeamMembersModal.svelte";
 
@@ -112,11 +113,7 @@
 
   <section class="stagger-in panel overflow-hidden" style="--stagger:1">
     <div class="flex flex-col gap-2 border-b divider p-2.5 sm:p-3 md:flex-row md:items-center">
-      <div class="relative flex-1 md:max-w-sm">
-        <Search size={12} class="absolute left-3 top-2.5 text-zinc-600" />
-        <input class="input h-8 pl-8 pr-8 text-px10" placeholder="Search team alias or ID…" bind:value={search} />
-        {#if search}<button class="absolute right-2.5 top-2.5 text-zinc-500" onclick={() => (search = "")} aria-label="Clear search"><X size={12} /></button>{/if}
-      </div>
+      <SearchField bind:value={search} placeholder="Search team alias or ID…" class="flex-1 md:max-w-sm" />
       <div class="flex items-center gap-2 md:ml-auto">
         <InfoTooltip text="Management operations dikirim langsung ke LiteLLM (/team/*)." />
         <button class="btn btn-primary h-8 text-px10" onclick={() => (createOpen = true)}><Plus size={12} />Create team</button>
