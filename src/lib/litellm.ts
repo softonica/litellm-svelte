@@ -1,5 +1,5 @@
-import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyAggregate, DailyBreakdownEntry, DailyMetrics, DailyPoint, DailySeriesPoint, DailyTotals, DashboardData, DeploymentWarning, HealthCheck, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, User } from '../types';
-import { dailyFromLogs, emptyDailyTotals, rangeWindowMs } from './analytics';
+import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyAggregate, DailyBreakdownEntry, DailyMetrics, DailySeriesPoint, DailyTotals, DashboardData, DeploymentWarning, HealthCheck, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, User } from '../types';
+import { emptyDailyTotals, rangeWindowMs } from './analytics';
 import { isoDate } from './format';
 
 type JsonRecord = Record<string, unknown>;
@@ -363,69 +363,6 @@ function normalizeKey(value: unknown, index: number): ApiKey {
   };
 }
 
-function pointFromMetrics(date: string, metrics: JsonRecord, p50 = 0, p99 = 0): DailyPoint {
-  const requests = asNumber(metrics.api_requests);
-  const failed = asNumber(metrics.failed_requests);
-  return {
-    date,
-    requests,
-    successful: metrics.successful_requests === undefined ? Math.max(0, requests - failed) : asNumber(metrics.successful_requests),
-    failed,
-    cached: 0,
-    spend: asNumber(metrics.spend),
-    promptTokens: asNumber(metrics.prompt_tokens),
-    completionTokens: asNumber(metrics.completion_tokens),
-    totalTokens: asNumber(metrics.total_tokens),
-    p50,
-    p99,
-  };
-}
-
-function emptyPoint(date: string): DailyPoint {
-  return { date, requests: 0, successful: 0, failed: 0, cached: 0, spend: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, p50: 0, p99: 0 };
-}
-
-function normalizeDaily(payload: unknown, logs: RequestLog[]): { daily: DailyPoint[]; dailyByModel: Record<string, DailyPoint[]> } {
-  const body = asRecord(payload);
-  const rows = Array.isArray(payload) ? payload : Array.isArray(body.results) ? body.results : Array.isArray(body.data) ? body.data : [];
-  const logPoints = dailyFromLogs(logs, 60);
-  const byDate = new Map<string, DailyPoint>();
-  const byModelDate = new Map<string, Map<string, DailyPoint>>();
-
-  rows.forEach((value) => {
-    const row = asRecord(value);
-    const date = asString(row.date).slice(0, 10);
-    if (!date) return;
-    byDate.set(date, pointFromMetrics(date, asRecord(row.metrics)));
-
-    const modelGroups = asRecord(asRecord(row.breakdown).model_groups);
-    Object.entries(modelGroups).forEach(([modelName, modelValue]) => {
-      const metrics = asRecord(asRecord(modelValue).metrics);
-      if (!byModelDate.has(modelName)) byModelDate.set(modelName, new Map());
-      byModelDate.get(modelName)!.set(date, pointFromMetrics(date, metrics));
-    });
-  });
-
-  const daily = logPoints.map((point) => {
-    const aggregate = byDate.get(point.date);
-    return aggregate ? { ...aggregate, p50: point.p50, p99: point.p99, cached: point.cached } : point;
-  });
-
-  const dailyByModel: Record<string, DailyPoint[]> = {};
-  for (const [modelName, dateMap] of byModelDate) {
-    const modelLogPoints = dailyFromLogs(logs.filter((log) => log.model === modelName), 60);
-    const latencyByDate = new Map(modelLogPoints.map((point) => [point.date, point]));
-    dailyByModel[modelName] = logPoints.map((base) => {
-      const aggregate = dateMap.get(base.date);
-      if (!aggregate) return emptyPoint(base.date);
-      const latency = latencyByDate.get(base.date);
-      return { ...aggregate, p50: latency?.p50 ?? 0, p99: latency?.p99 ?? 0, cached: latency?.cached ?? 0 };
-    });
-  }
-
-  return { daily, dailyByModel };
-}
-
 function dailyMetricsFromApi(value: unknown): DailyMetrics {
   const metrics = asRecord(value);
   const requests = asNumber(metrics.api_requests);
@@ -476,7 +413,7 @@ function dailyBreakdownEntryFromApi(value: unknown): DailyBreakdownEntry {
 }
 
 function dailyBreakdownMapFromApi(value: unknown): Record<string, DailyBreakdownEntry> {
-  const map: Record<string, DailyBreakdownEntry> = {};
+  const map = Object.create(null) as Record<string, DailyBreakdownEntry>;
   Object.entries(asRecord(value)).forEach(([name, entry]) => {
     map[name] = dailyBreakdownEntryFromApi(entry);
   });
@@ -512,7 +449,7 @@ export function normalizeDailyActivity(payload: unknown): {
   daily.forEach((day) => {
     Object.entries(day.breakdown.modelGroups).forEach(([model, entry]) => {
       if (!dailyByModel[model]) dailyByModel[model] = [];
-      dailyByModel[model].push({ date: day.date, metrics: entry.metrics });
+      dailyByModel[model].push({ date: day.date, metrics: { ...entry.metrics } });
     });
   });
   return { daily, totals: dailyTotalsFromMetadata(body.metadata), dailyByModel };
@@ -764,8 +701,8 @@ export async function loadCoreData(config: ConnectionConfig): Promise<DashboardD
   const budgets = rawBudgets.filter((budget) => budget && typeof budget === 'object').map(normalizeBudget);
 
   const dailyNormalized = dailyPayload
-    ? normalizeDaily(dailyPayload, logs)
-    : { daily: dailyFromLogs(logs, 60), dailyByModel: {} as Record<string, DailyPoint[]> };
+    ? normalizeDailyActivity(dailyPayload)
+    : { daily: [] as DailyAggregate[], totals: emptyDailyTotals(), dailyByModel: {} as Record<string, DailySeriesPoint[]> };
   const { daily, dailyByModel } = dailyNormalized;
 
   const credentialBody = asRecord(credentialsPayload);
@@ -810,6 +747,7 @@ export async function loadCoreData(config: ConnectionConfig): Promise<DashboardD
     routerSettings,
     modelDeprecations,
     daily,
+    dailyTotals: dailyNormalized.totals,
     dailyByModel,
     generatedAt: new Date().toISOString(),
     source: 'live',

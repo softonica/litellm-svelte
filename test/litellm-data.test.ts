@@ -167,3 +167,42 @@ test("normalizeDailyActivity returns empty structures for empty results", () => 
   assert.equal(result.totals.requests, 0);
   assert.equal(result.totals.spend, 0);
 });
+
+test("loadCoreData returns only returned daily dates and their breakdown", async () => {
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("/health/readiness")) return json({ status: "healthy" });
+    if (url.includes("/user/daily/activity")) {
+      return json({
+        results: [{
+          date: "2026-12-31",
+          metrics: { spend: 1.25, api_requests: 2, successful_requests: 2, failed_requests: 0, total_tokens: 10 },
+          breakdown: {
+            model_groups: { m: { metrics: { spend: 1.25, api_requests: 2, successful_requests: 2, failed_requests: 0, total_tokens: 10 } } },
+            models: {}, providers: { openai: { metrics: { spend: 1.25, api_requests: 2, successful_requests: 2, failed_requests: 0, total_tokens: 10 } } }, api_keys: {},
+          },
+        }],
+        metadata: { total_spend: 1.25, total_api_requests: 2, total_successful_requests: 2, total_failed_requests: 0, total_tokens: 10 },
+      });
+    }
+    if (url.includes("/v2/model/info")) return json({ data: [] });
+    if (url.includes("/v1/models")) return json({ data: [] });
+    if (url.includes("/key/list")) return json({ keys: [] });
+    if (url.includes("/team/list")) return json({ teams: [] });
+    if (url.includes("/user/list")) return json({ users: [] });
+    if (url.includes("/budget/list")) return json({ budgets: [] });
+    if (url.includes("/credentials")) return json({ credentials: [] });
+    if (url.includes("/public/providers/fields")) return json({ providers: [] });
+    if (url.includes("/config/pass_through_endpoint")) return json({ endpoints: [] });
+    if (url.includes("/health/latest")) return json({ latest_health_checks: {} });
+    if (url.includes("/health/deployment_warnings")) return json({ warnings: [] });
+    if (url.includes("/router/settings")) return json({ fields: [] });
+    if (url.includes("/model/deprecations")) return json({});
+    return json({});
+  };
+  const core = await loadCoreData(config);
+  assert.deepEqual(core.daily?.map((d) => d.date), ["2026-12-31"]);
+  assert.equal(core.dailyTotals?.spend, 1.25);
+  assert.equal(core.dailyByModel?.m?.[0].metrics.requests, 2);
+  assert.equal(core.daily?.[0].breakdown.providers.openai.metrics.requests, 2);
+});

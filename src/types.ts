@@ -272,8 +272,9 @@ export interface DashboardData {
   deploymentWarnings: DeploymentWarning[];
   routerSettings: RouterField[];
   modelDeprecations?: Record<string, unknown>;
-  daily?: DailyPoint[];
-  dailyByModel?: Record<string, DailyPoint[]>;
+  daily?: DailyAggregate[];
+  dailyTotals?: DailyTotals;
+  dailyByModel?: Record<string, DailySeriesPoint[]>;
   generatedAt: string;
   source: DataSource;
   partialErrors: string[];

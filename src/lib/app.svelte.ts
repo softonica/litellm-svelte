@@ -53,7 +53,7 @@ export function emptyData(): DashboardData {
   return {
     logs: [], models: [], deployments: [], keys: [], teams: [], users: [], budgets: [],
     credentials: [], providerFields: [], passThroughEndpoints: [], healthChecks: [], deploymentWarnings: [],
-    routerSettings: [], daily: [], dailyByModel: {}, generatedAt: new Date().toISOString(), source: "live", partialErrors: [],
+    routerSettings: [], daily: [], dailyTotals: undefined, dailyByModel: {}, generatedAt: new Date().toISOString(), source: "live", partialErrors: [],
   };
 }
 
