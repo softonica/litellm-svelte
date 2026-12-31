@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hasLogsFilters, logsPanelState, logsQueryKey, maskKeyId, overviewUsageState, resolveLogsPage, toDailyPoints } from "../src/lib/overview.ts";
+import type { DailyAggregate, DailyMetrics } from "../src/types.ts";
+import { bucketSpecForRange, bucketsToDailyPoints, chartDateKind, chartTickIndexes, hasLogsFilters, logsPanelState, logsQueryKey, maskKeyId, overviewUsageState, resolveLogsPage, resolveOverviewSeries, toDailyPoints, topModelsByRequests } from "../src/lib/overview.ts";
 
 test("maskKeyId keeps short ids and masks long hashes", () => {
   assert.equal(maskKeyId("short-key"), "short-key");
@@ -71,6 +72,122 @@ test("hasLogsFilters treats non-default range and trimmed search as active filte
   assert.equal(hasLogsFilters({ ...base, status: "error" }), true);
   assert.equal(hasLogsFilters({ ...base, model: "gpt-x" }), true);
   assert.equal(hasLogsFilters({ ...base, cache: "hit" }), true);
+});
+
+const metrics = (requests: number, successful: number, failed: number): DailyMetrics => ({
+  spend: 0,
+  requests,
+  successful,
+  failed,
+  tokens: requests * 10,
+  promptTokens: requests * 6,
+  completionTokens: requests * 4,
+  cacheReadTokens: 0,
+  cacheCreationTokens: 0,
+  responseTimeMs: 0,
+  timedRequests: 0,
+});
+
+const aggregate = (date: string, groups: Record<string, [number, number, number]>): DailyAggregate => {
+  const totals = Object.values(groups).reduce(
+    (sum, [requests, successful, failed]) => [sum[0] + requests, sum[1] + successful, sum[2] + failed],
+    [0, 0, 0],
+  );
+  return {
+    date,
+    metrics: metrics(totals[0], totals[1], totals[2]),
+    breakdown: {
+      models: {},
+      providers: {},
+      apiKeys: {},
+      modelGroups: Object.fromEntries(
+        Object.entries(groups).map(([name, [requests, successful, failed]]) => [name, { metrics: metrics(requests, successful, failed) }]),
+      ),
+    },
+  };
+};
+
+test("bucketSpecForRange uses UTC day and 8-day 7d window", () => {
+  const now = Date.parse("2026-12-31T15:30:00Z");
+  assert.deepEqual(bucketSpecForRange("24h", now), {
+    start: "2026-12-31T00:00:00Z", end: "2026-12-31T23:59:59Z", bucketMinutes: 60,
+  });
+  assert.deepEqual(bucketSpecForRange("7d", now), {
+    start: "2026-12-24T00:00:00Z", end: "2026-12-31T23:59:59Z", bucketMinutes: 360,
+  });
+  assert.equal(bucketSpecForRange("30d", now), null);
+  assert.equal(bucketSpecForRange("12h", now), null);
+});
+
+test("bucketsToDailyPoints maps bucket metrics to chart points", () => {
+  const points = bucketsToDailyPoints([{
+    start: "2026-12-31T06:00:00Z", requests: 2, successful: 1, failed: 1, spend: 0.5,
+    tokens: 10, promptTokens: 6, completionTokens: 4, cacheReadTokens: 2,
+  }]);
+  assert.deepEqual(points, [{
+    date: "2026-12-31T06:00:00Z", requests: 2, successful: 1, failed: 1, cached: 0,
+    spend: 0.5, promptTokens: 6, completionTokens: 4, totalTokens: 10, p50: 0, p99: 0,
+  }]);
+});
+
+test("resolveOverviewSeries falls back to daily unless buckets are complete and non-empty", () => {
+  const daily = [{ date: "2026-12-31", requests: 1, successful: 1, failed: 0, cached: 0, spend: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, p50: 0, p99: 0 }];
+  const buckets = [{ start: "2026-12-31T00:00:00Z", requests: 2, successful: 2, failed: 0, spend: 1, tokens: 5, promptTokens: 3, completionTokens: 2, cacheReadTokens: 0 }];
+  assert.equal(resolveOverviewSeries({ daily, buckets, bucketComplete: true })[0].requests, 2);
+  assert.equal(resolveOverviewSeries({ daily, buckets: null }).length, 1);
+  assert.equal(resolveOverviewSeries({ daily, buckets: [], bucketComplete: true }), daily);
+  assert.equal(resolveOverviewSeries({ daily, buckets, bucketComplete: false }), daily);
+  assert.equal(resolveOverviewSeries({ daily, buckets: [{ ...buckets[0], requests: 0, successful: 0 }], bucketComplete: true }), daily);
+});
+
+test("chartDateKind distinguishes daily, same-day hourly, and multi-day points", () => {
+  assert.equal(chartDateKind(["2026-12-30", "2026-12-31"]), "daily");
+  assert.equal(chartDateKind(["2026-12-31T00:00:00Z", "2026-12-31T06:00:00Z"]), "hourly");
+  assert.equal(chartDateKind(["2026-12-24T00:00:00Z", "2026-12-25T00:00:00Z"]), "multi-day");
+  assert.equal(chartDateKind([]), "daily");
+});
+
+test("chartTickIndexes spreads ticks across long series", () => {
+  assert.deepEqual(chartTickIndexes(32), [0, 8, 16, 23, 31]);
+  assert.deepEqual(chartTickIndexes(24), [0, 6, 12, 17, 23]);
+  assert.deepEqual(chartTickIndexes(3), [0, 1, 2]);
+  assert.deepEqual(chartTickIndexes(2), [0, 1]);
+  assert.deepEqual(chartTickIndexes(1), [0]);
+});
+
+test("topModelsByRequests takes top 6 and folds the rest into Other", () => {
+  const daily = [aggregate("2026-12-31", {
+    m1: [10, 9, 1], m2: [8, 8, 0], m3: [7, 7, 0], m4: [6, 6, 0],
+    m5: [5, 5, 0], m6: [4, 4, 0], m7: [3, 3, 0], m8: [2, 2, 0],
+  })];
+  const rows = topModelsByRequests({ daily, model: "all", totals: metrics(45, 44, 1) });
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows.map((row) => row.name), ["m1", "m2", "m3", "m4", "m5", "m6", "Other"]);
+  assert.equal(rows[0].share, (10 / 45) * 100);
+  assert.equal(rows[6].requests, 5);
+  assert.equal(rows[6].successful, 5);
+  assert.equal(rows[6].failed, 0);
+  assert.equal(rows[6].isOther, true);
+  assert.equal(rows[6].share, (5 / 45) * 100);
+});
+
+test("topModelsByRequests sorts ties by name and omits Other when within limit", () => {
+  const daily = [aggregate("2026-12-31", { beta: [5, 5, 0], alpha: [5, 5, 0], gamma: [1, 1, 0] })];
+  const rows = topModelsByRequests({ daily, model: "all", totals: metrics(11, 11, 0), limit: 2 });
+  assert.deepEqual(rows.map((row) => row.name), ["alpha", "beta", "Other"]);
+  assert.equal(rows[2].requests, 1);
+  const all = topModelsByRequests({ daily, model: "all", totals: metrics(11, 11, 0) });
+  assert.deepEqual(all.map((row) => row.name), ["alpha", "beta", "gamma"]);
+  assert.equal(all.some((row) => row.isOther), false);
+});
+
+test("topModelsByRequests returns single filtered row or empty result", () => {
+  const daily = [aggregate("2026-12-31", { m1: [10, 9, 1] })];
+  assert.deepEqual(topModelsByRequests({ daily, model: "m1", totals: metrics(10, 9, 1) }), [{
+    name: "m1", requests: 10, successful: 9, failed: 1, share: 100, isOther: false,
+  }]);
+  assert.deepEqual(topModelsByRequests({ daily, model: "m1", totals: metrics(0, 0, 0) }), []);
+  assert.deepEqual(topModelsByRequests({ daily: [aggregate("2026-12-31", {})], model: "all", totals: metrics(0, 0, 0) }), []);
 });
 
 test("resolveLogsPage clamps an empty out-of-range page back to a valid page", () => {
