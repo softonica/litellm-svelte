@@ -84,7 +84,7 @@
   export type UsageMetric = 'spend' | 'tokens' | 'requests'
   export function metricValue(metrics: DailyMetrics, metric: UsageMetric): number
   ```
-  - `filterDailyRange`: `12h`/`24h` keep today's UTC date only; `7d` keeps today and previous 6 UTC dates; `30d` keeps today and previous 29 UTC dates. Filter `point.date >= startKey && point.date <= endKey`, sort ascending by `date`, never pad.
+  - `filterDailyRange`: `12h`/`24h` keep today's UTC date only; `7d` keeps today and the previous 7 UTC dates; `30d` keeps today and the previous 30 UTC dates (matching the default UI relative presets). Filter `point.date >= startKey && point.date <= endKey`, sort ascending by `date`, never pad.
   - `rollupBreakdown`: sum `metrics` per key across days, preserve `keyAlias`/`keyExists` from entries.
 - Produces (in `src/lib/litellm.ts`):
   ```ts
