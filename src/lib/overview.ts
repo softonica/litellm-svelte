@@ -16,6 +16,40 @@ export function logsPanelState(input: {
   return "table";
 }
 
+export interface LogsFilterInput {
+  search: string;
+  status: string;
+  model: string;
+  cache: string;
+  range: string;
+}
+
+export function hasLogsFilters(input: LogsFilterInput): boolean {
+  return Boolean(
+    input.search.trim()
+    || input.status !== "all"
+    || input.model !== "all"
+    || input.cache !== "all"
+    || input.range !== "24h",
+  );
+}
+
+export function resolveLogsPage(input: {
+  requestedPage: number;
+  resultPage: number;
+  rowCount: number;
+  total: number;
+  totalPages: number;
+  pageSize: number;
+}): number {
+  if (input.requestedPage !== input.resultPage) return Math.max(1, input.resultPage);
+  if (input.rowCount === 0 && input.total > 0 && input.requestedPage > 1) {
+    const validPages = Math.max(1, Math.min(input.totalPages, Math.ceil(input.total / Math.max(1, input.pageSize))));
+    return validPages < input.requestedPage ? validPages : 1;
+  }
+  return input.requestedPage;
+}
+
 export interface LogsQueryKeyInput {
   range: string;
   page: number;

@@ -6,7 +6,7 @@
   import type { ConnectionConfig, DashboardData, RangeKey, RequestLog } from "../types";
   import { fetchLogsPage } from "../lib/litellm";
   import { compactNumber, downloadFile, duration, money, timeLabel } from "../lib/format";
-  import { logsPanelState, logsQueryKey, maskKeyId } from "../lib/overview";
+  import { hasLogsFilters, logsPanelState, logsQueryKey, maskKeyId, resolveLogsPage } from "../lib/overview";
   import EmptyState from "./EmptyState.svelte";
   import FilterPanel from "./FilterPanel.svelte";
   import LogStatusBadge from "./LogStatusBadge.svelte";
@@ -58,17 +58,6 @@
     totalTokens: "total_tokens",
   };
 
-  const queryKey = $derived(logsQueryKey({
-    range,
-    page,
-    pageSize,
-    status,
-    model,
-    cache,
-    search,
-    sortBy: sortField[sort],
-    sortOrder: descending ? "desc" : "asc",
-  }));
   const filterSignature = $derived(logsQueryKey({
     range,
     page: 1,
@@ -89,7 +78,6 @@
   });
 
   $effect(() => {
-    queryKey;
     retryToken;
     const queryRange = range;
     const queryConfig = config;
@@ -117,7 +105,15 @@
           total = result.total;
           totalPages = result.totalPages;
           capped = result.capped;
-          if (queryPage !== result.page) page = result.page;
+          const nextPage = resolveLogsPage({
+            requestedPage: queryPage,
+            resultPage: result.page,
+            rowCount: result.logs.length,
+            total: result.total,
+            totalPages: result.totalPages,
+            pageSize: result.pageSize,
+          });
+          if (nextPage !== queryPage) page = nextPage;
         })
         .catch((reason) => {
           if (seq === requestSeq) error = reason instanceof Error ? reason.message : "Unable to load request logs";
@@ -132,15 +128,15 @@
     };
   });
 
-  const hasFilters = $derived(Boolean(search.trim() || status !== "all" || model !== "all" || cache !== "all"));
-  const activeFilters = $derived([status !== "all", model !== "all", cache !== "all"].filter(Boolean).length);
+  const hasFilters = $derived(hasLogsFilters({ search, status, model, cache, range }));
+  const activeFilters = $derived([status !== "all", model !== "all", cache !== "all", range !== "24h"].filter(Boolean).length);
   const panelState = $derived(logsPanelState({ loading, error: Boolean(error), rowCount: rows.length, hasFilters }));
 
   const toggleSort = (key: SortKey) => {
     if (sort === key) descending = !descending;
     else { sort = key; descending = true; }
   };
-  const clearFilters = () => { search = ""; status = "all"; model = "all"; cache = "all"; };
+  const clearFilters = () => { search = ""; status = "all"; model = "all"; cache = "all"; onRangeChange("24h"); };
   const keyLabel = (log: RequestLog) => {
     const alias = log.keyAlias && log.keyAlias !== "unattributed" ? log.keyAlias : "";
     return alias || (log.keyId ? maskKeyId(log.keyId) : "—");

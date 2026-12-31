@@ -49,6 +49,12 @@
     return () => observer.disconnect();
   });
 
+  $effect(() => {
+    data;
+    metric;
+    hover = null;
+  });
+
   function niceMax(value: number): number {
     if (!Number.isFinite(value) || value <= 0) return 1;
     const exponent = Math.floor(Math.log10(value));
@@ -59,10 +65,9 @@
   }
 
   const formatValue = (value: number) => (metric === "spend" ? money(value, true) : compactNumber(value, 1));
-  const formatAxis = (value: number) => (metric === "spend" ? money(value, true) : compactNumber(value, 1));
 
-  const width = $derived(measured >= 40 ? measured : BASE_WIDTH);
-  const chartWidth = $derived(width - left - right);
+  const width = $derived(measured >= left + right + 1 ? measured : BASE_WIDTH);
+  const chartWidth = $derived(Math.max(1, width - left - right));
   const days = $derived([...data].sort((a, b) => a.date.localeCompare(b.date)));
   const rolled = $derived(rollupBreakdown(days, "modelGroups"));
   const topModels = $derived(
@@ -160,7 +165,14 @@
       </div>
     </div>
 
-    <div bind:this={wrapper} class="relative w-full" onmouseleave={() => (hover = null)} role="presentation">
+    <div
+      bind:this={wrapper}
+      class="relative w-full"
+      onmouseleave={() => (hover = null)}
+      ontouchend={() => (hover = null)}
+      ontouchcancel={() => (hover = null)}
+      role="presentation"
+    >
       <svg
         viewBox={`0 0 ${width} ${height}`}
         style={`height:${height}px`}
@@ -170,7 +182,7 @@
       >
         {#each chartModel.ticks as tick, index (index)}
           <line x1={left} y1={tick.y} x2={width - right} y2={tick.y} stroke="var(--chart-grid)" stroke-dasharray="2 3" />
-          <text x={left - 8} y={tick.y + 3} text-anchor="end" fill="var(--chart-axis)" font-size="11">{formatAxis(tick.value)}</text>
+          <text x={left - 8} y={tick.y + 3} text-anchor="end" fill="var(--chart-axis)" font-size="11">{formatValue(tick.value)}</text>
         {/each}
 
         {#each chartModel.bars as bar (bar.date)}

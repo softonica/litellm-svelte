@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { logsPanelState, logsQueryKey, maskKeyId, overviewUsageState } from "../src/lib/overview.ts";
+import { hasLogsFilters, logsPanelState, logsQueryKey, maskKeyId, overviewUsageState, resolveLogsPage } from "../src/lib/overview.ts";
 
 test("maskKeyId keeps short ids and masks long hashes", () => {
   assert.equal(maskKeyId("short-key"), "short-key");
@@ -39,4 +39,26 @@ test("logsQueryKey changes when the logs range or query changes", () => {
   assert.notEqual(logsQueryKey({ ...base, page: 2 }), logsQueryKey(base));
   assert.notEqual(logsQueryKey({ ...base, search: "error" }), logsQueryKey(base));
   assert.equal(logsQueryKey({ ...base }), logsQueryKey({ ...base }));
+});
+
+test("hasLogsFilters treats non-default range and trimmed search as active filters", () => {
+  const base = { search: "", status: "all", model: "all", cache: "all", range: "24h" };
+  assert.equal(hasLogsFilters(base), false);
+  assert.equal(hasLogsFilters({ ...base, search: "   " }), false);
+  assert.equal(hasLogsFilters({ ...base, search: " abc " }), true);
+  assert.equal(hasLogsFilters({ ...base, range: "12h" }), true);
+  assert.equal(hasLogsFilters({ ...base, range: "7d" }), true);
+  assert.equal(hasLogsFilters({ ...base, range: "30d" }), true);
+  assert.equal(hasLogsFilters({ ...base, status: "error" }), true);
+  assert.equal(hasLogsFilters({ ...base, model: "gpt-x" }), true);
+  assert.equal(hasLogsFilters({ ...base, cache: "hit" }), true);
+});
+
+test("resolveLogsPage clamps an empty out-of-range page back to a valid page", () => {
+  assert.equal(resolveLogsPage({ requestedPage: 3, resultPage: 3, rowCount: 0, total: 40, totalPages: 2, pageSize: 25 }), 2);
+  assert.equal(resolveLogsPage({ requestedPage: 3, resultPage: 3, rowCount: 0, total: 40, totalPages: 1, pageSize: 25 }), 1);
+  assert.equal(resolveLogsPage({ requestedPage: 3, resultPage: 3, rowCount: 0, total: 100, totalPages: 3, pageSize: 25 }), 1);
+  assert.equal(resolveLogsPage({ requestedPage: 3, resultPage: 3, rowCount: 0, total: 0, totalPages: 1, pageSize: 25 }), 3);
+  assert.equal(resolveLogsPage({ requestedPage: 3, resultPage: 2, rowCount: 5, total: 40, totalPages: 2, pageSize: 25 }), 2);
+  assert.equal(resolveLogsPage({ requestedPage: 2, resultPage: 2, rowCount: 25, total: 40, totalPages: 2, pageSize: 25 }), 2);
 });

@@ -368,7 +368,6 @@ function dailyMetricsFromApi(value: unknown): DailyMetrics {
   const requests = asNumber(metrics.api_requests);
   const failed = asNumber(metrics.failed_requests);
   return {
-    ...emptyDailyTotals(),
     spend: asNumber(metrics.spend),
     requests,
     successful: metrics.successful_requests === undefined ? Math.max(0, requests - failed) : asNumber(metrics.successful_requests),
@@ -445,7 +444,7 @@ export function normalizeDailyActivity(payload: unknown): {
     });
   });
   const daily = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-  const dailyByModel: Record<string, DailySeriesPoint[]> = {};
+  const dailyByModel = Object.create(null) as Record<string, DailySeriesPoint[]>;
   daily.forEach((day) => {
     Object.entries(day.breakdown.modelGroups).forEach(([model, entry]) => {
       if (!dailyByModel[model]) dailyByModel[model] = [];
@@ -702,7 +701,7 @@ export async function loadCoreData(config: ConnectionConfig): Promise<DashboardD
 
   const dailyNormalized = dailyPayload
     ? normalizeDailyActivity(dailyPayload)
-    : { daily: [] as DailyAggregate[], totals: emptyDailyTotals(), dailyByModel: {} as Record<string, DailySeriesPoint[]> };
+    : { daily: [] as DailyAggregate[], totals: emptyDailyTotals(), dailyByModel: Object.create(null) as Record<string, DailySeriesPoint[]> };
   const { daily, dailyByModel } = dailyNormalized;
 
   const credentialBody = asRecord(credentialsPayload);

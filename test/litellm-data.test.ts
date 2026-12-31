@@ -163,9 +163,24 @@ test("normalizeDailyActivity keeps only returned dates and parses totals and bre
 test("normalizeDailyActivity returns empty structures for empty results", () => {
   const result = normalizeDailyActivity({ results: [] });
   assert.deepEqual(result.daily, []);
-  assert.deepEqual(result.dailyByModel, {});
+  assert.equal(Object.getPrototypeOf(result.dailyByModel), null);
+  assert.deepEqual(Object.keys(result.dailyByModel), []);
   assert.equal(result.totals.requests, 0);
   assert.equal(result.totals.spend, 0);
+});
+
+test("normalizeDailyActivity stores prototype-like model names as own entries", () => {
+  const result = normalizeDailyActivity({
+    results: [{
+      date: "2026-12-31",
+      metrics: { spend: 1, api_requests: 1, total_tokens: 2 },
+      breakdown: {
+        model_groups: { constructor: { metrics: { spend: 1, api_requests: 1, total_tokens: 2 } } },
+      },
+    }],
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(result.dailyByModel, "constructor"), true);
+  assert.equal(result.dailyByModel["constructor"][0].metrics.requests, 1);
 });
 
 test("loadCoreData returns only returned daily dates and their breakdown", async () => {

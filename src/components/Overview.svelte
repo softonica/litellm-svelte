@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AlertTriangle, Layers3, RefreshCw } from "@lucide/svelte";
+  import { AlertTriangle, Layers3, Loader2, RefreshCw } from "@lucide/svelte";
   import type { ConnectionConfig, DashboardData, PageKey, RangeKey, RequestLog } from "../types";
   import { filterDailyRange, rollupBreakdown, summarizeDailyMetrics } from "../lib/analytics";
   import { compactNumber, duration, money } from "../lib/format";
@@ -161,7 +161,9 @@
           <h3 class="text-px12 font-medium text-zinc-200">Could not load usage data</h3>
           <p class="muted mt-1 max-w-sm text-px11 leading-relaxed">The daily activity request failed. Check the connection and try again.</p>
         </div>
-        <button type="button" class="btn btn-sm" onclick={onRetry}><RefreshCw size={11} />Retry</button>
+        <button type="button" class="btn btn-sm" onclick={onRetry} disabled={loading}>
+          {#if loading}<Loader2 size={11} class="animate-spin" />Retrying…{:else}<RefreshCw size={11} />Retry{/if}
+        </button>
       </div>
     </section>
   {:else if usageState === "empty"}

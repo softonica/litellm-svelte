@@ -9,7 +9,7 @@
   import Modal from "./Modal.svelte";
 
   const pageItems: { id: PageKey; label: string; description: string; icon: Component<any> }[] = [
-    { id: "overview", label: "Overview", description: "Metrics, latency and project health", icon: LayoutDashboard },
+    { id: "overview", label: "Overview", description: "Usage, models and request logs", icon: LayoutDashboard },
     { id: "logs", label: "Request logs", description: "Search and inspect spend logs", icon: ScrollText },
     { id: "models", label: "Models", description: "Deployments and model pricing", icon: Layers3 },
     { id: "keys", label: "Virtual keys", description: "Create and revoke credentials", icon: KeyRound },
