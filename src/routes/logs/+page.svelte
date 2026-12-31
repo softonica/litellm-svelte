@@ -10,7 +10,7 @@
 <Logs
   data={app.data}
   logs={periodLogs}
-  logsLoading={app.logsLoading || !logsReady}
+  logsLoading={app.logsLoading || (!logsReady && !app.logsError)}
   logsError={app.logsError}
   logsTruncated={app.logsTruncated}
   onRetryLogs={() => ensureRangeLogs(app.range, true)}

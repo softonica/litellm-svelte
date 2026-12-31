@@ -57,10 +57,9 @@ export async function apiRequest<T = unknown>(config: ConnectionConfig, path: st
       const detail = asRecord(body.detail);
       const detailError = asRecord(detail.error);
       const detailMessage = typeof body.detail === 'string' ? body.detail : '';
-      const message = asString(
-        nested.message || detailError.message || detail.error || detail.message || body.message || detailMessage,
-        `${response.status} ${response.statusText}`,
-      );
+      const errorMessage = typeof body.error === 'string' ? body.error : '';
+      const candidate = nested.message || detailError.message || detail.error || detail.message || body.message || detailMessage || errorMessage;
+      const message = asString(candidate, '') || `${response.status} ${response.statusText}`;
       throw new LiteLLMError(message, response.status);
     }
     return payload as T;

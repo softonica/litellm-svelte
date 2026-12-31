@@ -23,7 +23,7 @@ def trim_metadata(row: dict) -> dict:
     trimmed = {
         key: value
         for key, value in metadata.items()
-        if value is None or isinstance(value, (str, int, float, bool))
+        if isinstance(value, (str, int, float, bool))
     }
     if trimmed:
         row["metadata"] = trimmed
@@ -85,28 +85,28 @@ class TrimHandler(BaseHTTPRequestHandler):
             with urllib.request.urlopen(request, timeout=30) as response:
                 status = response.status
                 raw = response.read()
-                response_headers = dict(response.headers.items())
+                response_headers = {key.lower(): value for key, value in response.headers.items()}
         except urllib.error.HTTPError as error:
             status = error.code
             raw = error.read()
-            response_headers = dict(error.headers.items()) if error.headers else {}
+            response_headers = {key.lower(): value for key, value in error.headers.items()} if error.headers else {}
         except Exception:
             self._send_error(502, "upstream unavailable")
             print(f"{self.command} {urllib.parse.urlsplit(self.path).path} 502", flush=True)
             return
 
         if 200 <= status < 300 and should_trim_path(self.path):
-            if "json" in response_headers.get("Content-Type", "").lower():
+            if "json" in response_headers.get("content-type", "").lower():
                 try:
                     payload = json.loads(raw.decode("utf-8"))
                     raw = json.dumps(trim_payload(payload), separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-                    response_headers["Content-Type"] = "application/json"
+                    response_headers["content-type"] = "application/json"
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     pass
 
         self.send_response(status)
         for key, value in response_headers.items():
-            if key.lower() in {"content-length", "transfer-encoding", "connection", "content-encoding", "keep-alive"}:
+            if key in {"content-length", "transfer-encoding", "connection", "content-encoding", "keep-alive"}:
                 continue
             self.send_header(key, value)
         self.send_header("Content-Length", str(len(raw)))

@@ -88,6 +88,15 @@ test("fetchLogs caps pages and reports truncation", async () => {
   assert.equal(result.logs.length, 10);
 });
 
+test("fetchLogs rejects on HTTP error", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "boom" }), {
+    status: 502,
+    statusText: "Bad Gateway",
+    headers: { "content-type": "application/json" },
+  });
+  await assert.rejects(() => fetchLogs(config, "24h"), /boom/);
+});
+
 test("fetchRecentLogs requests one 200-row page", async () => {
   let called = "";
   globalThis.fetch = async (input) => {

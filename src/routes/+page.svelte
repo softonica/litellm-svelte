@@ -17,7 +17,7 @@
   logs={overviewLogs}
   previousLogs={previousOverviewLogs}
   recentLogs={overviewRecentLogs}
-  logsLoading={app.logsLoading || !logsReady}
+  logsLoading={app.logsLoading || (!logsReady && !app.logsError)}
   recentLogsLoading={app.recentLogsLoading}
   logsError={app.logsError}
   logsTruncated={app.logsTruncated}

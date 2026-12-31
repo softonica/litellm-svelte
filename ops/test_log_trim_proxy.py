@@ -23,9 +23,9 @@ class StubUpstream(BaseHTTPRequestHandler):
     def _send(self, status, body):
         payload = json.dumps(body).encode()
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("content-type", "application/json")
+        self.send_header("access-control-allow-origin", "*")
+        self.send_header("content-length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
 
@@ -68,7 +68,7 @@ class TrimUnitTests(unittest.TestCase):
             "metadata": {"a": "x", "b": 1, "c": True, "d": None, "nested": {"x": 1}, "arr": [1]},
         }
         out = log_trim_proxy.trim_metadata(row)
-        self.assertEqual(out["metadata"], {"a": "x", "b": 1, "c": True, "d": None})
+        self.assertEqual(out["metadata"], {"a": "x", "b": 1, "c": True})
         self.assertEqual(out["request_id"], "r")
 
     def test_trim_metadata_removes_empty_metadata(self):

@@ -10,7 +10,7 @@
   import {
     app, notify, refreshLive, refresh, connect, disconnect, reload, createKey, revokeKey,
     updateKey, runHealthCheck, sendChat, resetWorkspace, dismissToast, writeStorage, readStorage,
-    ensureRangeLogs, ensureRecentLogs,
+    ensureRangeLogs,
   } from "../lib/app.svelte";
   import { pageFromPath, pagePaths, navigateTo, navigateToPath } from "../lib/nav";
   import Sidebar from "../components/Sidebar.svelte";
@@ -92,7 +92,6 @@
     if (!app.connected) return;
     const range = app.range;
     void ensureRangeLogs(range).catch(() => undefined);
-    if (!app.recentLogs.length && !app.recentLogsLoading) void ensureRecentLogs().catch(() => undefined);
   });
   $effect(() => {
     const searchLogs = app.logsRange === app.range ? app.data.logs : app.recentLogs;
