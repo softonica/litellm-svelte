@@ -4,12 +4,13 @@ import {
   filterByPeriod,
   hourlyFromLogs,
   logsQueryWindow,
+  mergeDailyFromLogs,
   needsRangeLogs,
   rangeHours,
   rangeWindowMs,
   resolveInitialRange,
 } from "../src/lib/analytics.ts";
-import type { RequestLog } from "../src/types.ts";
+import type { DailyPoint, RequestLog } from "../src/types.ts";
 
 const now = Date.UTC(2026, 11, 31, 12, 0, 0);
 
@@ -79,6 +80,26 @@ test("resolveInitialRange migration", () => {
   assert.equal(resolveInitialRange("24h", true), "24h");
   assert.equal(resolveInitialRange("bogus", true), "12h");
   assert.equal(resolveInitialRange(null, true), "12h");
+});
+
+test("mergeDailyFromLogs fills latency, cache hits and missing fallback points", () => {
+  const date = new Date(now).toISOString().slice(0, 10);
+  const point = (requests: number): DailyPoint => ({
+    date, requests, successful: requests, failed: 0, cached: 0, spend: 1,
+    promptTokens: 1, completionTokens: 1, totalTokens: 2, p50: 0, p99: 0,
+  });
+  const logs = [
+    { ...logAt("a", now - 3600000, true), latencyMs: 10, model: "m" },
+    { ...logAt("b", now - 3600000, false), latencyMs: 30, model: "m" },
+  ];
+  const merged = mergeDailyFromLogs([point(5)], { m: [point(5)] }, logs);
+  assert.equal(merged.daily[0].requests, 5);
+  assert.equal(merged.daily[0].cached, 1);
+  assert.equal(merged.daily[0].p50, 20);
+  assert.equal(merged.dailyByModel.m[0].cached, 1);
+  const fallback = mergeDailyFromLogs([point(0)], {}, logs);
+  assert.equal(fallback.daily[0].requests, 2);
+  assert.equal(fallback.daily[0].cached, 1);
 });
 
 test("needsRangeLogs routing rule", () => {

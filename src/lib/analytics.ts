@@ -110,6 +110,29 @@ export function dailyFromLogs(logs: RequestLog[], days: number, endTime = Date.n
   return points;
 }
 
+export function mergeDailyFromLogs(
+  daily: DailyPoint[],
+  dailyByModel: Record<string, DailyPoint[]>,
+  logs: RequestLog[],
+): { daily: DailyPoint[]; dailyByModel: Record<string, DailyPoint[]> } {
+  const mergePoints = (points: DailyPoint[], sourceLogs: RequestLog[]): DailyPoint[] => {
+    const logPoints = dailyFromLogs(sourceLogs, 60);
+    const byDate = new Map(logPoints.map((point) => [point.date, point]));
+    return points.map((point) => {
+      const logPoint = byDate.get(point.date);
+      if (!logPoint) return point;
+      if (!point.requests && logPoint.requests) return { ...logPoint, date: point.date };
+      return { ...point, p50: logPoint.p50, p99: logPoint.p99, cached: logPoint.cached };
+    });
+  };
+  const nextDaily = mergePoints(daily, logs);
+  const nextByModel: Record<string, DailyPoint[]> = {};
+  for (const [name, points] of Object.entries(dailyByModel)) {
+    nextByModel[name] = mergePoints(points, logs.filter((log) => log.model === name));
+  }
+  return { daily: nextDaily, dailyByModel: nextByModel };
+}
+
 export function hourlyFromLogs(logs: RequestLog[], endTime = Date.now(), hours = 24): DailyPoint[] {
   const end = new Date(endTime);
   end.setUTCMinutes(0, 0, 0);
