@@ -51,9 +51,10 @@ Observed from live responses and upstream source (`litellm-upstream/litellm/ui/l
 ## Goals
 
 - Overview renders only sections backed by data in the selected range/filter.
-- Stat strip, chart, top models, providers, and top keys are driven by `/user/daily/activity` metadata + breakdown, using the same fields as the default usage Overview.
+- Stat strip, chart, top models, providers, and top keys are driven by `/user/daily/activity` results + breakdown, using the same fields as the default usage Overview.
 - Charts never synthesize dates with no data.
 - No "Gateway is stable", zero KPI cards, empty charts, or empty panels when there is no data; a single clear empty state is shown instead.
+- KPI values are computed from the filtered daily results for the selected range (same values as the default UI's metadata totals for that range).
 - Loading uses skeleton/pending states; failed aggregate load shows an error state with Retry.
 - Overview includes a default-logs-style Request logs panel (server-side page, search/filter/sort/pagination, time range default 24h, row details) that replaces the old Projects/Recent errors/Most expensive/Top models tables and the old latency/cache card.
 - No bulk log fetch: the logs panel uses the existing `fetchLogsPage` one page at a time.
@@ -101,7 +102,7 @@ Extend `src/types.ts` and `src/lib/litellm.ts`:
   - `breakdownByModel` is derived from each day's `model_groups` entry; a model appears only on dates where it has an entry.
 - Add `dailyTotals` to `DashboardData`; replace `daily`/`dailyByModel` with the new aggregate shape. `dailyFromLogs` stays only for non-Overview helpers/tests.
 - `loadCoreData` keeps the same `/user/daily/activity` request (60-day window, `page_size=1000`, `include_current_utc_day=true`); no new endpoints.
-- Range filter helper `filterDailyRange(daily, range, now)` keeps only dates inside the selected window (no padding). For a model filter, use `breakdownByModel[model]`; filtered totals sum that model's metrics across kept dates. Without a filter, stat totals use metadata `totals`.
+- Range filter helper `filterDailyRange(daily, range, now)` keeps only dates inside the selected window (no padding). For a model filter, use `breakdownByModel[model]`; stat totals are computed by summing the filtered daily results for the selected range (equivalent to the default UI's metadata totals for that range). The response metadata totals are retained for the full loaded window but are not used directly for narrower Overview ranges.
 
 ### 2. Overview page composition
 
