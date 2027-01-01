@@ -8,7 +8,7 @@
   import { diagnoseLiteLLM } from "../lib/litellm";
   import {
     app, notify, refreshLive, refresh, connect, disconnect, reload, createKey, revokeKey,
-    updateKey, runHealthCheck, sendChat, resetWorkspace, dismissToast, writeStorage, readStorage,
+    runHealthCheck, sendChat, resetWorkspace, dismissToast, writeStorage, readStorage,
   } from "../lib/app.svelte";
   import { pageFromPath, pagePaths, navigateTo, navigateToPath } from "../lib/nav";
   import Sidebar from "../components/Sidebar.svelte";

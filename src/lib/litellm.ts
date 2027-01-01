@@ -1,4 +1,4 @@
-import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyAggregate, DailyBreakdownEntry, DailyMetrics, DailySeriesPoint, DailyTotals, DashboardData, DeploymentWarning, HealthCheck, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, UsageBucket, UsageBucketsResponse, User } from '../types';
+import type { ApiKey, Budget, ConnectionConfig, Credential, CredentialFieldDef, DailyAggregate, DailyBreakdownEntry, DailyMetrics, DailySeriesPoint, DailyTotals, DashboardData, DeploymentWarning, HealthCheck, KeyRecord, ModelDeployment, ModelInfo, PassThroughEndpoint, ProviderFieldDef, RangeKey, RequestLog, RouterField, Team, TeamMember, UsageBucket, UsageBucketsResponse, User } from '../types';
 import { emptyDailyTotals, rangeWindowMs } from './analytics';
 import { isoDate } from './format';
 
@@ -337,13 +337,27 @@ function normalizeRouterField(value: unknown, index: number): RouterField {
 }
 
 function normalizeKey(value: unknown, index: number): ApiKey {
-  const row = asRecord(value);
+  return apiKeyFromRecord(asRecord(value) as KeyRecord, index);
+}
+
+/**
+ * `/key/info` answers with `key_id` but no `token`/`token_id`, so a deep-linked record
+ * has no identifier for the header, the edit patch, the actions or regenerate. Carry the
+ * token from the URL instead, keeping whatever identifier the response does provide.
+ */
+export function withKeyIdentifier(record: KeyRecord, token: string): KeyRecord {
+  return { ...record, token: asString(record.token) || asString(record.token_id) || token };
+}
+
+export function apiKeyFromRecord(record: KeyRecord, index = 0): ApiKey {
+  const row = record;
   const metadata = asRecord(row.metadata);
   const id = asString(row.token_id || row.token || row.key, `key-${index}`);
   const models = Array.isArray(row.models) ? row.models.map((model) => String(model)) : [];
   return {
     id,
     alias: asString(row.key_alias || row.key_name, `key-${index + 1}`),
+    keyName: asString(row.key_name),
     prefix: `${id.slice(0, Math.min(12, id.length))}••••${id.slice(-4)}`,
     team: asString(row.team_id || metadata.team_alias, 'Default'),
     project: asString(metadata.project || metadata.project_id, 'Unassigned'),
@@ -360,6 +374,7 @@ function normalizeKey(value: unknown, index: number): ApiKey {
     userId: asString(row.user_id, 'unknown'),
     teamId: asString(row.team_id) || undefined,
     budgetId: asString(row.budget_id) || undefined,
+    raw: row,
   };
 }
 
@@ -879,8 +894,106 @@ export async function unblockKey(config: ConnectionConfig, key: string): Promise
   return apiRequest(config, '/key/unblock', { method: 'POST', body: JSON.stringify({ key }) });
 }
 
-export async function regenerateKey(config: ConnectionConfig, key: string): Promise<unknown> {
-  return apiRequest(config, `/key/${encodeURIComponent(key)}/regenerate`, { method: 'POST' });
+export interface KeyInfoResult {
+  /** The looked-up key echoed back by the proxy. */
+  key: string;
+  info: KeyRecord;
+}
+
+/** `GET /key/info` for a token that is not in the loaded key list (deep link, stale page). */
+export async function fetchKeyInfo(config: ConnectionConfig, token: string): Promise<KeyInfoResult> {
+  const payload = await apiRequest<unknown>(config, `/key/info?key=${encodeURIComponent(token)}`);
+  const body = asRecord(payload);
+  const info = asRecord(body.info) as KeyRecord;
+  if (Object.keys(info).length === 0) throw new LiteLLMError('Key tidak ditemukan', 404);
+  return { key: asString(body.key) || token, info };
+}
+
+/** `POST /key/update` is a merge patch: only dirty fields plus the identifier are sent, and `key` always wins. */
+export async function updateKeyFields(config: ConnectionConfig, token: string, patch: Record<string, unknown>): Promise<KeyRecord> {
+  const payload = await apiRequest<unknown>(config, '/key/update', {
+    method: 'POST',
+    body: JSON.stringify({ ...patch, key: token }),
+  });
+  return asRecord(payload) as KeyRecord;
+}
+
+export interface KeyActivityQuery {
+  startDate: string;
+  endDate: string;
+  userId?: string;
+  page?: number;
+}
+
+/** Daily activity for one key from `/user/daily/activity/aggregated`. */
+export async function fetchKeyActivity(
+  config: ConnectionConfig,
+  token: string,
+  query: KeyActivityQuery,
+): Promise<{ daily: DailyAggregate[]; totals: DailyTotals; dailyByModel: Record<string, DailySeriesPoint[]> }> {
+  const params = new URLSearchParams({
+    start_date: query.startDate,
+    end_date: query.endDate,
+    api_key: token,
+    page: String(query.page ?? 1),
+    timezone: String(new Date().getTimezoneOffset()),
+  });
+  if (query.userId) params.set('user_id', query.userId);
+  const payload = await apiRequest<unknown>(config, `/user/daily/activity/aggregated?${params.toString()}`);
+  return normalizeDailyActivity(payload);
+}
+
+export interface UserInfo {
+  userId: string;
+  email: string;
+  alias: string;
+  maxBudget: number;
+  spend: number;
+  budgetDuration: string;
+}
+
+/** Owner lookup used for the key's inherited user budget. */
+export async function fetchUserInfo(config: ConnectionConfig, userId: string): Promise<UserInfo> {
+  const payload = await apiRequest<unknown>(config, `/v2/user/info?user_id=${encodeURIComponent(userId)}`);
+  const body = asRecord(payload);
+  return {
+    userId: asString(body.user_id, userId),
+    email: asString(body.user_email),
+    alias: asString(body.user_alias),
+    maxBudget: asNumber(body.max_budget),
+    spend: asNumber(body.spend),
+    budgetDuration: asString(body.budget_duration),
+  };
+}
+
+export interface RegenerateResult {
+  /** New virtual key secret; shown once, never persisted. */
+  secret: string | null;
+  tokenId: string | null;
+  raw: Record<string, unknown>;
+}
+
+/** Body for `POST /key/{key}/regenerate`: empty values are omitted so the proxy keeps the current alias/expiry. */
+export function regenerateKeyBody(input: { keyAlias?: string; duration?: string }): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  const alias = (input.keyAlias ?? '').trim();
+  const duration = (input.duration ?? '').trim();
+  if (alias) body.key_alias = alias;
+  if (duration) body.duration = duration;
+  return body;
+}
+
+export async function regenerateKey(
+  config: ConnectionConfig,
+  key: string,
+  body: Record<string, unknown> = {},
+): Promise<RegenerateResult> {
+  const payload = await apiRequest<unknown>(config, `/key/${encodeURIComponent(key)}/regenerate`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+  const response = asRecord(payload);
+  return { secret: asString(response.key) || null, tokenId: asString(response.token_id || response.token) || null, raw: response };
 }
 
 export async function resetKeySpend(config: ConnectionConfig, key: string, resetTo = 0): Promise<unknown> {

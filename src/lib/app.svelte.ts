@@ -1,10 +1,10 @@
 import type {
-  ApiKey, ConnectionConfig, DashboardData, RangeKey, RequestLog, ToastMessage,
+  ApiKey, ConnectionConfig, DashboardData, KeyRecord, RangeKey, RequestLog, ToastMessage,
 } from "../types";
 import {
   checkModelHealth, deleteVirtualKeys, fetchModelDeployments, fetchRecentLogs, generateVirtualKey, loadCoreData, normalizeBaseUrl,
-  sendChatCompletion, updateVirtualKey,
-  type ChatInput, type KeyLimitsInput, type NewKeyInput,
+  sendChatCompletion, updateKeyFields,
+  type ChatInput, type NewKeyInput,
 } from "./litellm";
 
 export const defaultConfig: ConnectionConfig = { baseUrl: "https://lane.gourl.my.id", apiKey: "", rememberKey: false };
@@ -272,11 +272,16 @@ export async function revokeKey(id: string): Promise<void> {
   await reload();
 }
 
-export async function updateKey(id: string, input: KeyLimitsInput): Promise<void> {
-  try { await updateVirtualKey(app.connectionConfig, id, input); }
-  catch (error) { notify("Could not update limits", error instanceof Error ? error.message : undefined, "error"); throw error; }
-  notify("Key limits updated on LiteLLM", undefined, "success");
+/**
+ * Patches a virtual key through `/key/update` and returns the proxy's record so
+ * the detail view can merge it into local state. Only dirty fields plus the
+ * identifier are sent; the caller builds that patch with `buildKeyPatch`.
+ */
+export async function updateKey(tokenId: string, patch: Record<string, unknown>): Promise<KeyRecord> {
+  const updated = await updateKeyFields(app.connectionConfig, tokenId, patch);
+  notify("Key updated", undefined, "success");
   await reload();
+  return updated;
 }
 
 export async function runHealthCheck(name: string): Promise<void> {

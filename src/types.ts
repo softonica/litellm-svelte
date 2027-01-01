@@ -57,9 +57,79 @@ export interface ModelDeployment {
   raw: Record<string, unknown>;
 }
 
+export type KeyStatus = 'active' | 'blocked' | 'overBudget' | 'expired';
+
+export interface BudgetLimit {
+  budget_duration: string;
+  max_budget: number | null;
+}
+
+/** Full virtual key row from `/key/list` or `/key/info`, only the fields the dashboard reads. */
+export interface KeyRecord {
+  token_id?: string;
+  token?: string;
+  key_name?: string;
+  key_alias?: string | null;
+  spend?: number;
+  total_spend?: number;
+  max_budget?: number | null;
+  soft_budget?: number | null;
+  litellm_budget_table?: { soft_budget?: number | null } | null;
+  budget_duration?: string | null;
+  budget_reset_at?: string | null;
+  models?: string[];
+  blocked?: boolean | null;
+  rpm_limit?: number | null;
+  tpm_limit?: number | null;
+  tpd_limit?: number | null;
+  max_parallel_requests?: number | null;
+  team_id?: string | null;
+  user_id?: string | null;
+  organization_id?: string | null;
+  project_id?: string | null;
+  created_at?: string | null;
+  created_by?: string | null;
+  updated_at?: string | null;
+  last_active?: string | null;
+  expires?: string | null;
+  duration?: string | null;
+  last_rotation_at?: string | null;
+  rotation_interval?: string | null;
+  auto_rotate?: boolean | null;
+  allowed_routes?: string[] | null;
+  allowed_ips?: string[] | null;
+  tags?: string[] | null;
+  enable_prompt_caching?: boolean | null;
+  metadata?: Record<string, unknown> | null;
+  object_permission?: Record<string, unknown> | null;
+  budget_limits?: BudgetLimit[] | null;
+  model_max_budget?: Record<string, number> | null;
+  model_tpm_limit?: Record<string, number> | null;
+  model_rpm_limit?: Record<string, number> | null;
+  tag_rpm_limit?: Record<string, number> | null;
+  guardrails?: string[] | null;
+  policies?: string[] | null;
+  prompts?: string[] | null;
+  router_settings?: Record<string, unknown> | null;
+  budget_fallbacks?: Record<string, string[]> | null;
+  [key: string]: unknown;
+}
+
+/** One inherited or own budget that applies to a key, in enforcement order. */
+export interface AppliedBudget {
+  scope: 'Key' | 'Team' | 'Team member' | 'User';
+  name: string;
+  spend: number;
+  limit: number | null;
+  duration: string | null;
+  resetAt: string | null;
+}
+
 export interface ApiKey {
   id: string;
   alias: string;
+  /** Raw `key_name` from LiteLLM: a short display form of the key, not the secret. */
+  keyName: string;
   prefix: string;
   team: string;
   project: string;
@@ -76,6 +146,8 @@ export interface ApiKey {
   userId: string;
   teamId?: string;
   budgetId?: string;
+  /** Full `/key/list` or `/key/info` object, kept for the detail page. */
+  raw: KeyRecord;
 }
 
 export interface TeamMember {

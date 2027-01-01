@@ -83,6 +83,16 @@ export function downloadFile(name: string, content: string, type = 'text/plain')
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Shorten a long id for display, keeping both ends readable. The full value
+ * stays in the element's `title` and is what the copy actions put on the
+ * clipboard, so an elided id is never the value anyone works with.
+ */
+export function middleTruncate(value: string, head = 8, tail = 6): string {
+  if (value.length <= head + tail + 1) return value;
+  return `${value.slice(0, head)}…${value.slice(-tail)}`;
+}
+
 export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
