@@ -2,14 +2,15 @@
   import {
     AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Layers3, Loader2, RefreshCw,
   } from "@lucide/svelte";
-  import type { ConnectionConfig, DashboardData, PageKey, RangeKey, RequestLog, UsageBucket } from "../types";
+  import type { ConnectionConfig, DashboardData, PageKey, RangeKey, RequestLog } from "../types";
   import {
     filterDailyRange, filterPreviousDailyRange, rollupBreakdown, summarize, summarizeDailyMetrics,
   } from "../lib/analytics";
   import { compactNumber, duration, money, percentChange } from "../lib/format";
   import { fetchUsageBuckets } from "../lib/litellm";
   import {
-    bucketSpecForRange, overviewUsageState, resolveOverviewSeries, toDailyPoints, topModelsByRequests,
+    bucketQueryKey, bucketSpecForRange, bucketStateFromResponse, overviewUsageState, resolveOverviewSeries,
+    selectBucketState, toDailyPoints, topModelsByRequests, type BucketSeriesState,
   } from "../lib/overview";
   import EmptyState from "./EmptyState.svelte";
   import InfoTooltip from "./InfoTooltip.svelte";
@@ -50,8 +51,7 @@
     onNavigate: (page: PageKey) => void;
   } = $props();
 
-  let bucketPoints = $state<UsageBucket[]>([]);
-  let bucketComplete = $state(true);
+  let bucketState = $state<BucketSeriesState | null>(null);
   let bucketTruncated = $state(false);
   let bucketRequestFailed = $state(false);
   let bucketRetryToken = $state(0);
@@ -60,6 +60,10 @@
 
   const activeRange = $derived(range === "12h" ? "24h" : range);
   const bucketSpec = $derived(bucketSpecForRange(activeRange));
+  const bucketQuery = $derived(
+    bucketSpec ? bucketQueryKey({ ...bucketSpec, model: model === "all" ? undefined : model }) : "",
+  );
+  const activeBucket = $derived(selectBucketState(bucketState, bucketQuery));
   const sortedModels = $derived([...data.models].sort((a, b) => a.name.localeCompare(b.name)));
   const allDaily = $derived(data.daily ?? []);
   const modelPoints = $derived(data.dailyByModel?.[model] ?? []);
@@ -77,7 +81,11 @@
   const previousErrorRate = $derived(previous.requests ? (previous.failed / previous.requests) * 100 : 0);
   const dailyFailed = $derived(data.partialErrors.some((item) => item.startsWith("Daily activity:")));
   const usageState = $derived(overviewUsageState({ loading, dailyFailed, dayCount: daily.length }));
-  const chartSeries = $derived(resolveOverviewSeries({ daily: series, buckets: bucketPoints, bucketComplete }));
+  const chartSeries = $derived(resolveOverviewSeries({
+    daily: series,
+    buckets: activeBucket.points,
+    bucketComplete: activeBucket.complete,
+  }));
   const usingBuckets = $derived(chartSeries !== series);
   const chartPreviousSeries = $derived(usingBuckets ? [] : previousSeries);
   const bucketModeLabel = $derived(bucketSpec?.bucketMinutes === 60 ? "Hourly (UTC)" : "6-hour (UTC)");
@@ -105,6 +113,7 @@
   $effect(() => {
     const spec = bucketSpec;
     const queryModel = model === "all" ? undefined : model;
+    const queryKey = spec ? bucketQueryKey({ ...spec, model: queryModel }) : "";
     const generatedAt = data.generatedAt;
     const state = usageState;
     const retry = bucketRetryToken;
@@ -112,12 +121,12 @@
     if (manualRetry) lastConsumedBucketRetry = retry;
     const seq = ++bucketRequestSeq;
     if (!spec || state !== "ready") {
-      bucketPoints = [];
-      bucketComplete = true;
+      bucketState = null;
       bucketTruncated = false;
       bucketRequestFailed = false;
       return;
     }
+    bucketState = null;
     bucketRequestFailed = false;
     fetchUsageBuckets(config, {
       start: spec.start,
@@ -128,14 +137,12 @@
     })
       .then((response) => {
         if (seq !== bucketRequestSeq) return;
-        bucketPoints = response.buckets;
-        bucketComplete = response.complete && !response.truncated;
+        bucketState = bucketStateFromResponse(queryKey, response);
         bucketTruncated = response.truncated;
       })
       .catch(() => {
         if (seq !== bucketRequestSeq) return;
-        bucketPoints = [];
-        bucketComplete = false;
+        bucketState = { key: queryKey, points: [], complete: false };
         bucketTruncated = false;
         bucketRequestFailed = true;
       });

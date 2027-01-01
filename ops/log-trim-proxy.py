@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -26,6 +26,8 @@ MAX_PAGES = 20
 CACHE_TTL = 30
 CACHE_MAX = 32
 MAX_WINDOW = timedelta(days=8)
+UPSTREAM_PAGE_TIMEOUT = 20
+BUCKET_DEADLINE = 75
 BUCKET_CACHE = {}
 BUCKET_CACHE_LOCK = threading.Lock()
 
@@ -272,6 +274,14 @@ class TrimHandler(BaseHTTPRequestHandler):
             self._proxy()
 
     def _fetch_bucket_rows(self, params: dict, authorization: str | None) -> tuple[list[dict], int, bool]:
+        deadline = time.monotonic() + BUCKET_DEADLINE
+
+        def remaining() -> float:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("bucket deadline exceeded")
+            return left
+
         base_query = {
             "start_date": params["start"].strftime("%Y-%m-%d %H:%M:%S"),
             "end_date": params["end"].strftime("%Y-%m-%d %H:%M:%S"),
@@ -289,7 +299,8 @@ class TrimHandler(BaseHTTPRequestHandler):
             query = dict(base_query, page=str(page))
             url = self.upstream + "/spend/logs/v2?" + urllib.parse.urlencode(query)
             request = urllib.request.Request(url, headers=headers, method="GET")
-            with urllib.request.urlopen(request, timeout=30) as response:
+            timeout = min(UPSTREAM_PAGE_TIMEOUT, remaining())
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 return json.loads(response.read().decode("utf-8"))
 
         first = fetch_page(1)
@@ -303,11 +314,15 @@ class TrimHandler(BaseHTTPRequestHandler):
         truncated = total_pages > MAX_PAGES
         rows = list(first.get("data", []) or [])
         if pages_to_fetch > 1:
-            with ThreadPoolExecutor(max_workers=4) as executor:
-                pages = list(executor.map(fetch_page, range(2, pages_to_fetch + 1)))
-            for payload in pages:
-                if isinstance(payload, dict):
-                    rows.extend(payload.get("data", []) or [])
+            executor = ThreadPoolExecutor(max_workers=4)
+            futures = [executor.submit(fetch_page, page) for page in range(2, pages_to_fetch + 1)]
+            try:
+                for future in as_completed(futures, timeout=remaining()):
+                    payload = future.result()
+                    if isinstance(payload, dict):
+                        rows.extend(payload.get("data", []) or [])
+            finally:
+                executor.shutdown(wait=False, cancel_futures=True)
         return rows, pages_to_fetch, truncated
 
     def _handle_buckets(self) -> None:

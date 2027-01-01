@@ -27,6 +27,8 @@ Overview charts. All other paths and error responses pass through.
   pages; responses over the cap return `truncated: true` / `complete: false`.
 - Successful responses are cached in memory for 30 seconds (max 32 entries,
   keyed by a SHA-256 of `Authorization`); `refresh=1` bypasses the cache.
+- Timeout budget: frontend request 90s, sidecar overall 75s with a 20s cap per
+  upstream page (aborts on the first failed page), nginx proxy 120s.
 - The sidecar logs only the path and status, never `Authorization` or query
   strings. CORS/OPTIONS is handled the same way as `/spend/logs/`.
 

@@ -620,7 +620,7 @@ export async function fetchUsageBuckets(
   });
   if (options.model?.trim()) params.set('model', options.model.trim());
   if (options.refresh) params.set('refresh', '1');
-  const payload = await apiRequest<unknown>(cleanConfig, `/spend/buckets?${params.toString()}`);
+  const payload = await apiRequest<unknown>(cleanConfig, `/spend/buckets?${params.toString()}`, {}, 90000);
   const body = asRecord(payload);
   const totals = asRecord(body.totals);
   const bucketMinutes = body.bucketMinutes === 60 || body.bucketMinutes === 360 ? body.bucketMinutes : options.bucketMinutes;

@@ -1,4 +1,4 @@
-import type { DailyAggregate, DailyPoint, DailySeriesPoint, DailyTotals, RangeKey, UsageBucket } from "../types";
+import type { DailyAggregate, DailyPoint, DailySeriesPoint, DailyTotals, RangeKey, UsageBucket, UsageBucketsResponse } from "../types";
 import { rollupBreakdown } from "./analytics";
 import { isoDate } from "./format";
 
@@ -141,6 +141,32 @@ export function resolveOverviewSeries(input: {
   if (!buckets || buckets.length === 0 || bucketComplete === false) return daily;
   if (buckets.reduce((sum, bucket) => sum + bucket.requests, 0) <= 0) return daily;
   return bucketsToDailyPoints(buckets);
+}
+
+export interface BucketSeriesState {
+  key: string;
+  points: UsageBucket[];
+  complete: boolean;
+}
+
+export function bucketQueryKey(input: BucketSpec & { model?: string }): string {
+  return [input.start, input.end, input.bucketMinutes, input.model ?? ""].join("|");
+}
+
+export function bucketStateFromResponse(key: string, response: UsageBucketsResponse): BucketSeriesState {
+  return {
+    key,
+    points: response.buckets,
+    complete: response.complete && !response.truncated,
+  };
+}
+
+export function selectBucketState(
+  state: BucketSeriesState | null,
+  queryKey: string,
+): { points: UsageBucket[]; complete: boolean } {
+  if (!state || state.key !== queryKey) return { points: [], complete: true };
+  return { points: state.points, complete: state.complete };
 }
 
 export type ChartDateKind = "daily" | "hourly" | "multi-day";

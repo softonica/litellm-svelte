@@ -133,6 +133,22 @@ test("fetchUsageBuckets defaults missing response fields", async () => {
   assert.equal(result.truncated, false);
 });
 
+test("fetchUsageBuckets uses a 90s timeout aligned under nginx", async () => {
+  const original = (globalThis as any).window.setTimeout;
+  let captured = 0;
+  (globalThis as any).window.setTimeout = (fn: () => void, ms: number) => {
+    captured = ms;
+    return original(fn, ms);
+  };
+  try {
+    globalThis.fetch = async () => json({ buckets: [], totals: {} });
+    await fetchUsageBuckets(config, { start: "2026-12-31T00:00:00Z", end: "2026-12-31T23:59:59Z", bucketMinutes: 60 });
+  } finally {
+    (globalThis as any).window.setTimeout = original;
+  }
+  assert.equal(captured, 90000);
+});
+
 test("fetchUsageBuckets throws LiteLLMError with status on HTTP error", async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ error: "bad bucket" }), {
     status: 400, headers: { "content-type": "application/json" },

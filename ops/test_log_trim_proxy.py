@@ -20,6 +20,8 @@ class StubUpstream(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     total_pages = 2
     bucket_requests = []
+    fail_page = 0
+    fail_status = 500
 
     def log_message(self, fmt, *args):
         pass
@@ -39,9 +41,15 @@ class StubUpstream(BaseHTTPRequestHandler):
             if self.headers.get("Authorization") == "Bearer bad":
                 self._send(401, {"error": "unauthorized"})
                 return
+            if self.headers.get("Authorization") == "Bearer forbidden":
+                self._send(403, {"error": "forbidden"})
+                return
             if query.get("page_size") == ["1000"]:
                 page = int(query.get("page", ["1"])[0])
                 StubUpstream.bucket_requests.append(self.path)
+                if StubUpstream.fail_page and page == StubUpstream.fail_page:
+                    self._send(StubUpstream.fail_status, {"error": "page failure"})
+                    return
                 if page == 1:
                     rows = [
                         {
@@ -268,6 +276,8 @@ class BucketEndpointIntegrationTests(unittest.TestCase):
     def setUp(self):
         StubUpstream.total_pages = 2
         StubUpstream.bucket_requests = []
+        StubUpstream.fail_page = 0
+        log_trim_proxy.BUCKET_CACHE.clear()
 
     def get(self, path, headers=None):
         request = urllib.request.Request(self.base + path, headers=headers or {})
@@ -327,6 +337,79 @@ class BucketEndpointIntegrationTests(unittest.TestCase):
             self.assertEqual(context.exception.headers.get("access-control-allow-origin"), "*")
             body = json.loads(context.exception.read())
             self.assertIn("error", body)
+
+    def test_bucket_mid_pagination_error_passes_through_with_cors(self):
+        StubUpstream.fail_page = 2
+        path = "/spend/buckets?start=2026-12-31T00:00:00Z&end=2026-12-31T23:59:59Z&bucket=60"
+        with self.assertRaises(urllib.error.HTTPError) as context:
+            self.get(path)
+        self.assertEqual(context.exception.code, 500)
+        self.assertEqual(context.exception.headers.get("access-control-allow-origin"), "*")
+        self.assertEqual(json.loads(context.exception.read()), {"error": "page failure"})
+        self.assertEqual(len(log_trim_proxy.BUCKET_CACHE), 0)
+
+    def test_bucket_forbidden_auth_passes_through_with_cors(self):
+        path = "/spend/buckets?start=2026-12-31T00:00:00Z&end=2026-12-31T23:59:59Z&bucket=60"
+        with self.assertRaises(urllib.error.HTTPError) as context:
+            self.get(path, {"Authorization": "Bearer forbidden"})
+        self.assertEqual(context.exception.code, 403)
+        self.assertEqual(context.exception.headers.get("access-control-allow-origin"), "*")
+        self.assertEqual(json.loads(context.exception.read()), {"error": "forbidden"})
+
+    def test_bucket_upstream_unavailable_returns_502_with_cors(self):
+        proxy = log_trim_proxy.create_server("127.0.0.1", 0, "http://127.0.0.1:1")
+        port = proxy.server_address[1]
+        thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        try:
+            path = "/spend/buckets?start=2026-12-31T00:00:00Z&end=2026-12-31T23:59:59Z&bucket=60"
+            with self.assertRaises(urllib.error.HTTPError) as context:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5)
+            self.assertEqual(context.exception.code, 502)
+            self.assertEqual(context.exception.headers.get("access-control-allow-origin"), "*")
+            self.assertEqual(json.loads(context.exception.read()), {"error": "upstream unavailable"})
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+
+    def test_bucket_deadline_exceeded_returns_502_with_cors(self):
+        old_deadline = log_trim_proxy.BUCKET_DEADLINE
+        log_trim_proxy.BUCKET_DEADLINE = 0
+        try:
+            path = "/spend/buckets?start=2026-12-31T00:00:00Z&end=2026-12-31T23:59:59Z&bucket=60"
+            with self.assertRaises(urllib.error.HTTPError) as context:
+                self.get(path)
+            self.assertEqual(context.exception.code, 502)
+            self.assertEqual(context.exception.headers.get("access-control-allow-origin"), "*")
+            self.assertEqual(json.loads(context.exception.read()), {"error": "upstream unavailable"})
+        finally:
+            log_trim_proxy.BUCKET_DEADLINE = old_deadline
+
+    def test_bucket_cache_ttl_expiry_refetches(self):
+        old_ttl = log_trim_proxy.CACHE_TTL
+        log_trim_proxy.CACHE_TTL = -1
+        try:
+            path = "/spend/buckets?start=2026-12-31T00:00:00Z&end=2026-12-31T23:59:59Z&bucket=60"
+            self.get(path)
+            first = len(StubUpstream.bucket_requests)
+            self.get(path)
+            self.assertGreater(len(StubUpstream.bucket_requests), first)
+        finally:
+            log_trim_proxy.CACHE_TTL = old_ttl
+
+    def test_bucket_cache_evicts_oldest_over_max(self):
+        old_max = log_trim_proxy.CACHE_MAX
+        log_trim_proxy.CACHE_MAX = 2
+        try:
+            for model in ["a", "b", "c"]:
+                path = f"/spend/buckets?start=2026-12-31T00:00:00Z&end=2026-12-31T23:59:59Z&bucket=60&model={model}"
+                self.get(path)
+            models = [key[3] for key in log_trim_proxy.BUCKET_CACHE]
+            self.assertEqual(len(models), 2)
+            self.assertNotIn("a", models)
+            self.assertEqual(models, ["b", "c"])
+        finally:
+            log_trim_proxy.CACHE_MAX = old_max
 
     def test_bucket_options_and_bad_auth_cors(self):
         request = urllib.request.Request(

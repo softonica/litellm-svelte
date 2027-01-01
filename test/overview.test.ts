@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { DailyAggregate, DailyMetrics } from "../src/types.ts";
-import { bucketSpecForRange, bucketsToDailyPoints, chartDateKind, chartTickIndexes, hasLogsFilters, logsPanelState, logsQueryKey, maskKeyId, overviewUsageState, resolveLogsPage, resolveOverviewSeries, sortTopModelRows, toDailyPoints, topModelsByRequests } from "../src/lib/overview.ts";
+import { bucketQueryKey, bucketSpecForRange, bucketStateFromResponse, bucketsToDailyPoints, chartDateKind, chartTickIndexes, hasLogsFilters, logsPanelState, logsQueryKey, maskKeyId, overviewUsageState, resolveLogsPage, resolveOverviewSeries, selectBucketState, sortTopModelRows, toDailyPoints, topModelsByRequests } from "../src/lib/overview.ts";
 
 test("maskKeyId keeps short ids and masks long hashes", () => {
   assert.equal(maskKeyId("short-key"), "short-key");
@@ -138,6 +138,40 @@ test("resolveOverviewSeries falls back to daily unless buckets are complete and 
   assert.equal(resolveOverviewSeries({ daily, buckets: [], bucketComplete: true }), daily);
   assert.equal(resolveOverviewSeries({ daily, buckets, bucketComplete: false }), daily);
   assert.equal(resolveOverviewSeries({ daily, buckets: [{ ...buckets[0], requests: 0, successful: 0 }], bucketComplete: true }), daily);
+});
+
+test("bucketQueryKey and selectBucketState drop points from a previous query", () => {
+  const spec = bucketSpecForRange("24h", Date.parse("2026-12-31T15:00:00Z"))!;
+  const key = bucketQueryKey({ ...spec, model: "m1" });
+  assert.notEqual(key, bucketQueryKey({ ...spec, model: "m2" }));
+  assert.notEqual(key, bucketQueryKey({ ...spec, model: undefined }));
+  const buckets = [{
+    start: "2026-12-31T00:00:00Z", requests: 1, successful: 1, failed: 0, spend: 0,
+    tokens: 1, promptTokens: 1, completionTokens: 0, cacheReadTokens: 0,
+  }];
+  const state = { key, points: buckets, complete: true };
+  assert.equal(selectBucketState(state, key).points.length, 1);
+  assert.deepEqual(selectBucketState(state, key + "|changed").points, []);
+  assert.equal(selectBucketState(state, key + "|changed").complete, true);
+  assert.deepEqual(selectBucketState(null, key).points, []);
+});
+
+test("bucketStateFromResponse disables truncated or incomplete bucket series", () => {
+  const daily = [{ date: "2026-12-31", requests: 1, successful: 1, failed: 0, cached: 0, spend: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, p50: 0, p99: 0 }];
+  const buckets = [{
+    start: "2026-12-31T00:00:00Z", requests: 2, successful: 2, failed: 0, spend: 0,
+    tokens: 2, promptTokens: 2, completionTokens: 0, cacheReadTokens: 0,
+  }];
+  const base = {
+    start: "2026-12-31T00:00:00Z", end: "2026-12-31T23:59:59Z", bucketMinutes: 60,
+    buckets, totals: { requests: 2, successful: 2, failed: 0, spend: 0, tokens: 2 },
+    complete: true, pagesFetched: 1, truncated: false,
+  };
+  assert.equal(bucketStateFromResponse("k", base).complete, true);
+  assert.equal(bucketStateFromResponse("k", { ...base, complete: false }).complete, false);
+  const truncated = bucketStateFromResponse("k", { ...base, truncated: true });
+  assert.equal(truncated.complete, false);
+  assert.equal(resolveOverviewSeries({ daily, buckets: truncated.points, bucketComplete: truncated.complete }), daily);
 });
 
 test("chartDateKind distinguishes daily, same-day hourly, and multi-day points", () => {
