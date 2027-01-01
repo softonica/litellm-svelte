@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Check, Copy, Plus, Save } from "@lucide/svelte";
-  import type { Credential, ModelDeployment } from "../types";
-  import { modelCreatePayload, modelUpdatePayload, type ModelInput } from "../lib/litellm";
+  import { Check, Copy, Plus, Save, Trash2 } from "@lucide/svelte";
+  import type { ConnectionConfig, Credential, ModelDeployment } from "../types";
+  import { deleteModel, extractDeploymentIdsFromMessage, fetchModelDeployments, isSavedToDatabaseError, modelCreatePayload, modelUpdatePayload, type ModelInput } from "../lib/litellm";
   import { copyText } from "../lib/format";
   import {
     INFO_GROUPS,
@@ -25,18 +25,25 @@
     open,
     deployment,
     credentials = [],
+    config,
+    onOrphansRemoved,
     onClose,
     onSave,
   }: {
     open: boolean;
     deployment: ModelDeployment | null;
     credentials?: Credential[];
+    /** Proxy connection used for the pre-submit duplicate check and orphan cleanup (create mode). */
+    config?: ConnectionConfig;
+    /** Called after orphan rows are deleted so the parent can refresh the list. */
+    onOrphansRemoved?: (ids: string[]) => void;
     onClose: () => void;
     onSave: (input: ModelInput) => Promise<void>;
   } = $props();
 
   type Tab = "basics" | "params" | "info" | "preview";
   type JsonRecord = Record<string, unknown>;
+  type DuplicateState = { kind: "idle" } | { kind: "group"; count: number };
 
   let tab = $state<Tab>("basics");
   let form = $state({
@@ -62,6 +69,12 @@
   let infoInvalid = $state(false);
   let basicInvalidKeys = $state<string[]>([]);
   let copied = $state(false);
+  let duplicateState = $state<DuplicateState>({ kind: "idle" });
+  let orphanMessage = $state("");
+  let orphanIds = $state<string[] | null>(null);
+  let orphanBusy = $state(false);
+  let orphanError = $state("");
+  let orphanDone = $state(false);
 
   const basicInvalid = $derived(basicInvalidKeys.length > 0);
 
@@ -74,6 +87,12 @@
     basicInvalidKeys = [];
     clearApiKey = false;
     copied = false;
+    duplicateState = { kind: "idle" };
+    orphanMessage = "";
+    orphanIds = null;
+    orphanBusy = false;
+    orphanError = "";
+    orphanDone = false;
 
     if (deployment) {
       const params: JsonRecord = { ...deployment.params };
@@ -266,7 +285,10 @@
     }
 
     const apiKey = form.apiKey.trim();
-    if (!apiKey && !create && clearApiKey && hadApiKey) removals.push("api_key");
+    // The proxy omits api_key from /v2/model/info, so hadApiKey is almost always
+    // false; the explicit checkbox is the reliable signal. Removing a key that
+    // was never set is a verified no-op (200) on the proxy.
+    if (!apiKey && !create && clearApiKey) removals.push("api_key");
 
     const info: JsonRecord = {};
     for (const [key, value] of Object.entries(form.info)) {
@@ -309,6 +331,10 @@
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
+    await attemptSubmit();
+  };
+
+  const attemptSubmit = async (confirmed = false) => {
     if (!form.modelName.trim()) { tab = "basics"; error = "Model name (model group) wajib diisi."; return; }
     if (!form.upstream.trim()) { tab = "basics"; error = "Upstream model wajib diisi, contoh: openai/gpt-4o."; return; }
     if (basicInvalid) { tab = "basics"; error = "Ada angka yang tidak valid di field dasar. Perbaiki dulu."; return; }
@@ -317,15 +343,68 @@
 
     busy = true;
     error = "";
+    orphanMessage = "";
+    orphanIds = null;
+    orphanError = "";
+    orphanDone = false;
     try {
+      if (!deployment && !confirmed && config) {
+        const name = form.modelName.trim();
+        const upstream = form.upstream.trim();
+        try {
+          const fresh = await fetchModelDeployments(config);
+          const sameName = fresh.filter((item) => item.modelName === name);
+          const exact = sameName.filter((item) => item.upstream === upstream);
+          if (exact.length) {
+            tab = "basics";
+            error = `Deployment identik sudah ada (id ${exact.map((item) => item.id).join(", ")}). Ubah upstream/nama atau batalkan.`;
+            return;
+          }
+          if (sameName.length) {
+            tab = "basics";
+            duplicateState = { kind: "group", count: sameName.length };
+            return;
+          }
+        } catch {
+          // Duplicate check unavailable — proceed; the server stays the source of truth.
+        }
+      }
       await onSave(buildInput());
       onClose();
     } catch (reason) {
-      error = reason instanceof Error ? reason.message : "Gagal menyimpan model";
+      const message = reason instanceof Error ? reason.message : "Gagal menyimpan model";
+      if (!deployment && isSavedToDatabaseError(message)) {
+        // The DB row was committed but router registration failed — surface the orphan.
+        orphanMessage = message;
+        orphanIds = extractDeploymentIdsFromMessage(message);
+      } else {
+        error = message;
+      }
     } finally {
       busy = false;
     }
   };
+
+  const confirmGroupAdd = () => { void attemptSubmit(true); };
+
+  const removeOrphans = async () => {
+    if (!config || !orphanIds?.length) return;
+    orphanBusy = true;
+    orphanError = "";
+    try {
+      for (const id of orphanIds) await deleteModel(config, id);
+      orphanDone = true;
+      onOrphansRemoved?.(orphanIds);
+    } catch (reason) {
+      orphanError = reason instanceof Error ? reason.message : "Gagal menghapus baris yatim";
+    } finally {
+      orphanBusy = false;
+    }
+  };
+
+  function resetDuplicateState() {
+    if (duplicateState.kind !== "idle") duplicateState = { kind: "idle" };
+  }
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "basics", label: "Basics" },
@@ -356,14 +435,52 @@
     </div>
 
     <div class={tab === "basics" ? "space-y-4 p-4 sm:p-5" : "hidden"}>
+      {#if orphanIds !== null}
+        <div class={`rounded-md border p-3 ${orphanDone ? "border-emerald-400/20 bg-emerald-400/[.06]" : "border-red-400/20 bg-red-400/[.06]"}`}>
+          {#if orphanDone}
+            <p class="text-px10 font-medium text-emerald-300">Baris yatim dihapus dari database.</p>
+            <p class="muted mt-1 text-px9 leading-relaxed">Daftar deployment diperbarui otomatis. Deployment belum terdaftar di router — buat ulang dengan upstream berprefix provider.</p>
+          {:else}
+            <p class="text-px10 font-medium text-red-300">Deployment tersimpan di database tetapi tidak terdaftar di router</p>
+            <p class="muted mt-1 text-px9 leading-relaxed">
+              Proxy mengembalikan 500 tanpa membatalkan tulis DB (penyebab umum: upstream tanpa prefix provider).
+              Baris berikut yatim — tidak tampil di list dan memicu log error tiap ~30 detik sampai dihapus:
+            </p>
+            {#each orphanIds as id (id)}
+              <p class="mt-1.5 break-all font-mono text-px9 text-zinc-300">{id}</p>
+            {/each}
+            {#if !orphanIds.length}
+              <p class="muted mt-1.5 text-px9 leading-relaxed">Id tidak bisa diekstrak dari pesan. Pesan mentah: <span class="font-mono">{orphanMessage}</span> — periksa log proxy ('Error upserting deployment').</p>
+            {/if}
+            {#if orphanError}<p class="mt-2 text-px9 text-red-300">{orphanError}</p>{/if}
+            {#if orphanIds.length && config}
+              <button type="button" class="btn btn-danger btn-sm mt-2.5" onclick={removeOrphans} disabled={orphanBusy}>
+                <Trash2 size={11} />{orphanBusy ? "Menghapus…" : "Hapus baris yatim"}
+              </button>
+            {/if}
+          {/if}
+        </div>
+      {/if}
+      {#if duplicateState.kind === "group"}
+        <div class="rounded-md border border-amber-400/20 bg-amber-400/[.06] p-3">
+          <p class="text-px10 font-medium text-amber-300">Grup ini sudah punya {duplicateState.count} deployment</p>
+          <p class="muted mt-1 text-px9 leading-relaxed">Deployment baru akan ditambahkan ke grup yang sama — load-balancing yang sah, bukan duplikat. Lanjutkan hanya jika memang dimaksudkan.</p>
+          <button type="button" class="btn btn-sm mt-2.5" onclick={confirmGroupAdd} disabled={busy}>Tambahkan deployment ke grup</button>
+        </div>
+      {/if}
       <div class="grid grid-cols-2 gap-3">
         <label class="col-span-2 sm:col-span-1">
           <span class="field-label flex items-center gap-1.5">Model group / model_name<InfoTooltip text="Nama yang dipakai client saat memanggil LiteLLM. Satu model group boleh punya beberapa deployment." /></span>
-          <input class="input text-px11" placeholder="e.g. gpt-4o-prod" bind:value={form.modelName} />
+          <input class="input text-px11" placeholder="e.g. gpt-4o-prod" bind:value={form.modelName} oninput={resetDuplicateState} />
         </label>
         <label class="col-span-2 sm:col-span-1">
           <span class="field-label flex items-center gap-1.5">Upstream model (litellm_params.model)<InfoTooltip text="Model provider yang sebenarnya, dengan prefix provider. Contoh: openai/gpt-4o, azure/my-deployment, anthropic/claude-sonnet-4." /></span>
-          <input class="input font-mono text-px11" placeholder="openai/gpt-4o" bind:value={form.upstream} />
+          <input class="input font-mono text-px11" placeholder="openai/gpt-4o" bind:value={form.upstream} oninput={resetDuplicateState} />
+          {#if form.upstream.trim() && !form.upstream.includes("/")}
+            <p class="mt-1.5 rounded-md border border-amber-400/20 bg-amber-400/[.06] p-2 text-px8 leading-relaxed text-amber-300/90">
+              Tanpa prefix provider (mis. <span class="font-mono">coralbricks/</span>, <span class="font-mono">openai/</span>, <span class="font-mono">nvidia_nim/</span>) deployment bisa gagal terdaftar di router — contoh valid: <span class="font-mono">coralbricks/deepseek-v4.1-flash-value</span>. Nama tanpa prefix tetap sah untuk provider default (mis. <span class="font-mono">gpt-4o</span>).
+            </p>
+          {/if}
         </label>
 
         <label class="col-span-2 sm:col-span-1">
@@ -394,7 +511,7 @@
           <input class="input font-mono text-px11" placeholder="https://api.openai.com/v1" bind:value={form.apiBase} />
         </label>
         <div class="col-span-2 sm:col-span-1">
-          <span class="field-label flex items-center gap-1.5">API key {#if deployment}<span class="text-zinc-700">(kosongkan untuk mempertahankan)</span>{/if}<InfoTooltip text="litellm_params.api_key. Dapat berupa nilai langsung atau os.environ/NAMA. Key lama tidak pernah dikirim ulang oleh UI." /></span>
+          <span class="field-label flex items-center gap-1.5">API key {#if deployment}<span class="text-zinc-700">(kosongkan untuk mempertahankan)</span>{/if}<InfoTooltip text="litellm_params.api_key. Dapat berupa nilai langsung atau os.environ/NAMA. Key lama tidak pernah dikirim ulang oleh UI; proxy menyembunyikan api_key dari daftar deployment, jadi UI tidak bisa memverifikasi apakah key tersimpan." /></span>
           <input
             class="input font-mono text-px11"
             type="password"
@@ -403,7 +520,7 @@
             bind:value={form.apiKey}
             oninput={() => (clearApiKey = false)}
           />
-          {#if deployment && hadApiKey}
+          {#if deployment}
             <label class="mt-1.5 flex cursor-pointer items-center gap-2 text-px8 text-zinc-500">
               <input
                 type="checkbox"
@@ -411,7 +528,7 @@
                 bind:checked={clearApiKey}
                 onchange={(event) => { if ((event.currentTarget as HTMLInputElement).checked) form.apiKey = ""; }}
               />
-              Hapus API key tersimpan
+              Hapus API key tersimpan (jika ada) — dikirim sebagai litellm_params_to_remove; no-op jika key tidak tersimpan
             </label>
           {/if}
         </div>
@@ -459,6 +576,26 @@
             onChange={(value) => setPrice("output_cost_per_token", value)}
             onValidity={(valid) => reportBasicValidity("output_cost_per_token", valid)}
             placeholder="10.00"
+          />
+        </label>
+        <label class="col-span-2 sm:col-span-1">
+          <span class="field-label flex items-center gap-1.5">Cache read price ($ / 1M tokens)<InfoTooltip text="Ditulis ke litellm_params.cache_read_input_token_cost (USD per token) dan dicerminkan ke model_info. Dipakai cost calculator untuk token yang dibaca dari prompt cache. Kosongkan untuk menghapus override harga." /></span>
+          <ParamValueInput
+            kind="pricePerMillion"
+            value={priceValue("cache_read_input_token_cost")}
+            onChange={(value) => setPrice("cache_read_input_token_cost", value)}
+            onValidity={(valid) => reportBasicValidity("cache_read_input_token_cost", valid)}
+            placeholder="0.15"
+          />
+        </label>
+        <label class="col-span-2 sm:col-span-1">
+          <span class="field-label flex items-center gap-1.5">Cache write price ($ / 1M tokens)<InfoTooltip text="Ditulis ke litellm_params.cache_creation_input_token_cost (USD per token) dan dicerminkan ke model_info. Dipakai cost calculator untuk token yang ditulis ke prompt cache. Kosongkan untuk menghapus override harga." /></span>
+          <ParamValueInput
+            kind="pricePerMillion"
+            value={priceValue("cache_creation_input_token_cost")}
+            onChange={(value) => setPrice("cache_creation_input_token_cost", value)}
+            onValidity={(valid) => reportBasicValidity("cache_creation_input_token_cost", valid)}
+            placeholder="0.375"
           />
         </label>
 

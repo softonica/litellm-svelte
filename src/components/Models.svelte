@@ -5,7 +5,8 @@
   import type { ConnectionConfig, DashboardData, ModelDeployment, RequestLog } from "../types";
   import { modelStatistics, type ModelStats } from "../lib/analytics";
   import { compactNumber, copyText, duration, money } from "../lib/format";
-  import { blockModel, createModel, deleteModel, unblockModel, updateModel, type ModelInput } from "../lib/litellm";
+  import { blockModel, createModel, deleteModel, fetchModelDeployments, LiteLLMError, unblockModel, updateModel, type ModelInput } from "../lib/litellm";
+  import { confirmDeploymentRemoved } from "../lib/app.svelte.ts";
   import { isAutoRouter } from "../lib/models";
   import EmptyState from "./EmptyState.svelte";
   import FilterPanel from "./FilterPanel.svelte";
@@ -51,6 +52,7 @@
   let busyId = $state<string | null>(null);
   let depSearch = $state("");
   let depStatus = $state("all");
+  let chooserName = $state<string | null>(null);
 
   let search = $state("");
   let provider = $state("all");
@@ -95,10 +97,15 @@
     }),
   );
 
+  const chooserDeployments = $derived(chooserName ? deployedDeployments.filter((deployment) => deployment.modelName === chooserName) : []);
+
   const editModelByName = (name: string) => {
-    const deployment = deployedDeployments.find((item) => item.modelName === name);
-    if (deployment) editDeployment = deployment;
-    else onNotify("Deployment untuk model ini tidak ditemukan", "error");
+    const group = deployedDeployments.filter((item) => item.modelName === name);
+    if (!group.length) { onNotify("Deployment untuk model ini tidak ditemukan", "error"); return; }
+    if (group.length === 1) { editDeployment = group[0]; return; }
+    // Ambiguous group: let the user pick which deployment to edit instead of
+    // silently editing the first one.
+    chooserName = name;
   };
 
   const toggleBlockDeployment = async (deployment: ModelDeployment) => {
@@ -121,15 +128,73 @@
   };
   const copyName = async (name: string) => { if (await copyText(name)) onNotify("Model name copied to clipboard", "success"); };
 
+  /** Params the proxy redacts from /v2/model/info — never comparable after a write. */
+  const UNVERIFIABLE_PARAMS = new Set(["api_key", "api_base"]);
+
+  function isBlank(value: unknown): boolean {
+    return value === null || value === undefined;
+  }
+
+  function sameJsonValue(a: unknown, b: unknown): boolean {
+    if (a === b) return true;
+    if (isBlank(a) && isBlank(b)) return true;
+    if (isBlank(a) || isBlank(b)) return false;
+    if (typeof a === "number" || typeof b === "number") {
+      const left = Number(a);
+      const right = Number(b);
+      if (Number.isFinite(left) && Number.isFinite(right)) return left === right;
+    }
+    try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+  }
+
+  /**
+   * A 200 from PATCH /model/{id}/update only proves the DB write succeeded: the
+   * router may still serve the previous deployment (invalid upstream edits land
+   * this way). Refetch and compare what was sent against what the router now
+   * reports; throw so the modal stays open with an actionable error.
+   */
+  const verifyUpdateApplied = async (input: ModelInput): Promise<void> => {
+    if (!input.id) return;
+    let deployments: ModelDeployment[];
+    try {
+      deployments = await fetchModelDeployments(config);
+    } catch {
+      return; // verification unavailable — don't fail an update that may have applied
+    }
+    const current = deployments.find((deployment) => deployment.id === input.id);
+    if (!current) {
+      throw new LiteLLMError("Update tersimpan di database tetapi deployment tidak lagi terdaftar di router. Muat ulang daftar dan periksa status deployment.");
+    }
+    const mismatches: string[] = [];
+    const sentName = input.modelName.trim();
+    const sentUpstream = input.upstream.trim();
+    if (current.modelName !== sentName) mismatches.push(`model_name: dikirim "${sentName}", terbaca "${current.modelName}"`);
+    if (current.upstream !== sentUpstream) mismatches.push(`upstream: dikirim "${sentUpstream}", router masih melayani "${current.upstream}"`);
+    if (typeof input.blocked === "boolean" && current.blocked !== input.blocked) mismatches.push(`blocked: dikirim ${input.blocked}, terbaca ${current.blocked}`);
+    for (const [key, value] of Object.entries(input.params ?? {})) {
+      if (key === "model" || UNVERIFIABLE_PARAMS.has(key)) continue;
+      if (!sameJsonValue(current.params[key], value)) mismatches.push(`litellm_params.${key}: dikirim ${JSON.stringify(value)}, terbaca ${JSON.stringify(current.params[key] ?? null)}`);
+    }
+    for (const [key, value] of Object.entries(input.info ?? {})) {
+      if (key === "id") continue;
+      if (!sameJsonValue(current.info[key], value)) mismatches.push(`model_info.${key}: dikirim ${JSON.stringify(value)}, terbaca ${JSON.stringify(current.info[key] ?? null)}`);
+    }
+    if (mismatches.length) {
+      throw new LiteLLMError(`Update tersimpan di DB tetapi belum diterapkan router — ${mismatches.join("; ")}. Perbaiki nilai lalu simpan ulang.`);
+    }
+  };
+
   const saveModel = async (input: ModelInput) => {
     if (editDeployment) {
       await updateModel(config, input);
+      await onReload();
+      await verifyUpdateApplied(input);
       onNotify("Model deployment updated on LiteLLM", "success");
     } else {
       await createModel(config, input);
       onNotify("Model deployment added to LiteLLM", "success");
+      await onReload();
     }
-    await onReload();
   };
 
   const removeModel = async () => {
@@ -142,7 +207,10 @@
       onDeleted(deletedId);
       onNotify("Model deployment deleted from LiteLLM", "success");
       deleteTarget = null;
-      await onReload();
+      // Router eviction is eventually consistent after the delete response; keep
+      // refetching until the row is really gone, else fall back to a full reload.
+      const gone = await confirmDeploymentRemoved(deletedId);
+      if (!gone) await onReload();
     } catch (reason) {
       actionError = reason instanceof Error ? reason.message : "Gagal menghapus deployment";
     } finally {
@@ -331,7 +399,7 @@
 
   <ModelDrawer model={selectedModel} {logs} source={data.source} {checking} onClose={() => (selected = null)} onTest={onTestModel} onCheck={checkHealth} onCopy={copyName} onEdit={(name) => { selected = null; editModelByName(name); }} />
 
-  <ModelFormModal open={createOpen} deployment={null} credentials={data.credentials} onClose={() => (createOpen = false)} onSave={saveModel} />
+  <ModelFormModal open={createOpen} deployment={null} credentials={data.credentials} config={config} onOrphansRemoved={onReload} onClose={() => (createOpen = false)} onSave={saveModel} />
   <ModelFormModal open={Boolean(editDeployment)} deployment={editDeployment} credentials={data.credentials} onClose={() => (editDeployment = null)} onSave={saveModel} />
 
   <Modal open={Boolean(deleteTarget)} onClose={() => !deleting && (deleteTarget = null)} title="Delete model deployment?" description="Deployment akan dihapus dari database LiteLLM (POST /model/delete)." width="max-w-md">
@@ -347,6 +415,32 @@
         <button class="btn" onclick={() => (deleteTarget = null)} disabled={deleting}>Cancel</button>
         <button class="btn btn-danger" onclick={removeModel} disabled={deleting}><Trash2 size={12} />{deleting ? "Deleting…" : "Delete deployment"}</button>
       </div>
+    </div>
+  </Modal>
+
+  <Modal
+    open={Boolean(chooserName)}
+    onClose={() => (chooserName = null)}
+    title="Pilih deployment untuk diedit"
+    description={chooserName ? `Grup "${chooserName}" punya ${chooserDeployments.length} deployment. Pilih yang mau diedit.` : ""}
+    width="max-w-lg"
+  >
+    <div class="space-y-2 p-4 sm:p-5">
+      {#each chooserDeployments as deployment (deployment.id)}
+        {const credential = $derived(typeof deployment.params.litellm_credential_name === "string" ? deployment.params.litellm_credential_name : "")}
+        <button
+          type="button"
+          class="inset-panel block w-full p-3 text-left transition hover:border-violet-400/40"
+          onclick={() => { chooserName = null; editDeployment = deployment; }}
+        >
+          <div class="flex items-center justify-between gap-2">
+            <p class="max-w-[300px] truncate font-mono text-px10 text-zinc-200">{deployment.upstream}</p>
+            <span class={`badge ${deployment.blocked ? "text-red-300" : "text-emerald-300"}`}>{deployment.blocked ? "blocked" : "active"}</span>
+          </div>
+          <p class="mt-1 break-all font-mono text-px8 text-zinc-600">{deployment.id}</p>
+          {#if credential}<span class="badge mt-1.5 inline-block max-w-[140px] truncate">{credential}</span>{/if}
+        </button>
+      {/each}
     </div>
   </Modal>
 </div>

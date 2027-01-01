@@ -56,6 +56,8 @@ export const MODEL_PARAM_EXCLUDE = [
   "custom_llm_provider",
   "input_cost_per_token",
   "output_cost_per_token",
+  "cache_read_input_token_cost",
+  "cache_creation_input_token_cost",
 ];
 
 /** Keys edited by the dedicated form controls or rendered by the reasoning control. */
@@ -65,6 +67,8 @@ export const MODEL_INFO_EXCLUDE = [
   "mode",
   "input_cost_per_token",
   "output_cost_per_token",
+  "cache_read_input_token_cost",
+  "cache_creation_input_token_cost",
   "max_input_tokens",
   "max_output_tokens",
   "supports_reasoning",
@@ -334,8 +338,6 @@ export const MODEL_INFO_DEFS: ParamDefinition[] = [
   { key: "batch_enqueued_token_limit", label: "Batch enqueued token limit", group: "limits", kind: "integer", hint: "Batas token yang boleh mengantre pada batch API." },
   { key: "output_vector_size", label: "Output vector size", group: "limits", kind: "integer", hint: "Dimensi vektor output untuk model embedding." },
   { key: "prompt_cache_min_tokens", label: "Prompt cache min tokens", group: "limits", kind: "integer", hint: "Prefix minimum agar prompt caching aktif." },
-  { key: "cache_read_input_token_cost", label: "Cache read price ($/1M)", group: "limits", kind: "pricePerMillion", hint: "Harga baca cache per 1 juta token. Disimpan sebagai USD per token." },
-  { key: "cache_creation_input_token_cost", label: "Cache write price ($/1M)", group: "limits", kind: "pricePerMillion", hint: "Harga tulis cache per 1 juta token. Disimpan sebagai USD per token." },
   { key: "input_cost_per_character", label: "Input price per character", group: "limits", kind: "number", hint: "Harga input per karakter (USD), untuk model yang menagih per karakter." },
   { key: "output_cost_per_character", label: "Output price per character", group: "limits", kind: "number", hint: "Harga output per karakter (USD)." },
   { key: "tiered_pricing", label: "Tiered pricing", group: "limits", kind: "json", hint: "Struktur pricing bertingkat (JSON array) untuk model seperti Dashscope." },

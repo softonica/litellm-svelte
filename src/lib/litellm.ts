@@ -654,11 +654,34 @@ export async function fetchRecentLogs(config: ConnectionConfig, limit = 50, now 
 
 /** Lightweight deployment refresh for model-management actions. */
 export async function fetchModelDeployments(config: ConnectionConfig): Promise<ModelDeployment[]> {
+  const rows = await fetchAllModelInfoRows(config);
+  return rows.map((row, index) => normalizeDeployment(row, index));
+}
+
+/**
+ * Read every row of /v2/model/info, following the endpoint's pagination metadata
+ * (`total_pages`) so deployments beyond the first page are never silently truncated.
+ * 200 rows per page with a hard safety limit of 50 pages (10k deployments). A plain
+ * array payload (older proxies without pagination metadata) is read as a single page.
+ */
+async function fetchAllModelInfoRows(config: ConnectionConfig): Promise<unknown[]> {
   const cleanConfig = { ...config, baseUrl: normalizeBaseUrl(config.baseUrl) };
-  const payload = await apiRequest<unknown>(cleanConfig, '/v2/model/info?include_team_models=true&page=1&size=200');
-  const body = asRecord(payload);
-  const rows = Array.isArray(payload) ? payload : Array.isArray(body.data) ? body.data : Array.isArray(body.models) ? body.models : [];
-  return rows.filter((row) => row && typeof row === 'object').map((row, index) => normalizeDeployment(row, index));
+  const size = 200;
+  const maxPages = 50;
+  const rows: unknown[] = [];
+  let page = 1;
+  let totalPages = 1;
+  while (page <= totalPages && page <= maxPages) {
+    const payload = await apiRequest<unknown>(cleanConfig, `/v2/model/info?include_team_models=true&page=${page}&size=${size}`);
+    const body = asRecord(payload);
+    const pageRows = Array.isArray(payload) ? payload : Array.isArray(body.data) ? body.data : Array.isArray(body.models) ? body.models : [];
+    const objects = pageRows.filter((row) => row && typeof row === 'object');
+    rows.push(...objects);
+    const declaredPages = asNumber(body.total_pages);
+    totalPages = Array.isArray(payload) ? page : declaredPages >= 1 ? declaredPages : objects.length === size ? page + 1 : page;
+    page += 1;
+  }
+  return rows;
 }
 
 export async function loadCoreData(config: ConnectionConfig): Promise<DashboardData> {
@@ -678,7 +701,7 @@ export async function loadCoreData(config: ConnectionConfig): Promise<DashboardD
   }
   const [dailyResult, modelInfoResult, modelListResult, keysResult, teamsResult, usersResult, budgetsResult, credentialsResult, providerFieldsResult, passThroughResult, healthLatestResult, warningsResult, routerSettingsResult, deprecationsResult] = await Promise.allSettled([
     apiRequest<unknown>(cleanConfig, `/user/daily/activity?start_date=${startDate}&end_date=${endDate}&page=1&page_size=1000&include_current_utc_day=true`),
-    apiRequest<unknown>(cleanConfig, '/v2/model/info?include_team_models=true&page=1&size=200'),
+    fetchAllModelInfoRows(cleanConfig),
     apiRequest<unknown>(cleanConfig, '/v1/models'),
     apiRequest<unknown>(cleanConfig, '/key/list?page=1&size=100&return_full_object=true'),
     apiRequest<unknown>(cleanConfig, '/team/list'),
@@ -1006,6 +1029,28 @@ export async function updateModel(config: ConnectionConfig, input: ModelInput): 
 
 export async function deleteModel(config: ConnectionConfig, id: string): Promise<unknown> {
   return apiRequest(config, '/model/delete', { method: 'POST', body: JSON.stringify({ id }) });
+}
+
+/**
+ * `POST /model/new` persists the DB row before registering the deployment with the
+ * router. When registration fails the endpoint answers 500 with a message starting
+ * "Model … was saved to the database, but the model id(s) ['…'] are not live…" and
+ * leaves the orphaned row behind. Detect that shape so the UI can offer cleanup.
+ */
+export function isSavedToDatabaseError(message: string): boolean {
+  return /saved to the database/i.test(message);
+}
+
+/** Extract the deployment ids listed in a "… model id(s) ['…'] are not live …" message. */
+export function extractDeploymentIdsFromMessage(message: string): string[] {
+  const bracketed = message.match(/id\(s\)\s*\[([^\]]*)\]/i);
+  if (!bracketed) return [];
+  const ids: string[] = [];
+  for (const quoted of bracketed[1].matchAll(/'([^']+)'|"([^"]+)"/g)) {
+    const id = quoted[1] || quoted[2];
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
 }
 
 export interface TeamInput {

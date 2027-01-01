@@ -168,6 +168,27 @@ export async function reloadModels(): Promise<void> {
 }
 
 /**
+ * Confirm a deleted deployment is really gone from the router. Eviction is
+ * eventually consistent after DELETE returns, so the list can briefly "resurrect"
+ * the row. Refetch up to 3 times (1.5 s apart) until the id disappears; the caller
+ * falls back to a full reload when this returns false.
+ */
+export async function confirmDeploymentRemoved(deploymentId: string): Promise<boolean> {
+  const attempts = 3;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const deployments = await fetchModelDeployments(app.connectionConfig);
+      app.data = { ...app.data, deployments };
+      if (!deployments.some((item) => item.id === deploymentId)) return true;
+    } catch {
+      return false;
+    }
+    if (attempt < attempts - 1) await new Promise((resolve) => window.setTimeout(resolve, 1500));
+  }
+  return false;
+}
+
+/**
  * Remove a deployment from the in-memory state right after a successful
  * DELETE so the table updates immediately instead of waiting for the next
  * full refresh. Model groups that lose their last deployment are dropped too.
